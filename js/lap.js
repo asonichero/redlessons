@@ -205,7 +205,9 @@ function create(view, opts) {
   }
 
   function poseRed(dt, snap) {
-    const k = J.kick, d = clamp(pain.distress(), 0, 1.5), dd = Math.min(1, d), t = J.t, mL = J.kickSide === 'L' ? 1 : 0.4, mR = J.kickSide === 'R' ? 1 : 0.4;
+    // (being soothed: her legs still, no kicking, and the wriggle all but gone; eased in and out, not snapped)
+    J.calm = (J.calm || 0) + ((st.gesture && st.gesture.kind === 'soothe' ? 1 : 0) - (J.calm || 0)) * (snap ? 1 : 1 - Math.exp(-(dt || 0.016) * 4));
+    const k = J.kick * (1 - J.calm), d = clamp(pain.distress(), 0, 1.5) * (1 - 0.85 * J.calm), dd = Math.min(1, d), t = J.t, mL = J.kickSide === 'L' ? 1 : 0.4, mR = J.kickSide === 'R' ? 1 : 0.4;
     const w = Math.sin(t * 7) * 0.06 * dd + Math.sin(t * 4.3) * 0.04 * dd;
     // Her arms hang: whatever way her body lies, they fall straight toward the floor (the angle from her shoulders that points down), the elbows
     // all but straight, swinging only as she kicks and wriggles.
