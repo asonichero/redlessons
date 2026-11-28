@@ -59,15 +59,23 @@ test('yes is a promise: begun in time, kept; a half hour past it, unspoken; afte
   chores.tick(null); assert.equal(rep.stat('wilful'), 1, 'let slide once, not every moment after');
 });
 
-test('the week, reckoned on Lay day: wilful and naughty since the last, naughty heavier, and each correction besides; over the line, a maintenance correction', () => {
+test('the week, reckoned on Lay day: wilful and naughty let go by since the last correction, naughty heavier; corrections only by their number; over the line, a maintenance correction', () => {
   const { chores, cal, rep, save } = world(), by = id => { const [h, m] = chores.ERRANDS[id].by.split(':').map(Number); return h * 60 + m; };
   const let_ = id => { chores.answer(id, 'yes'); cal.advance(by(id) + 31 - cal.minute); chores.tick(null); };
+  chores.tick(null); save.state.chores.since = cal.day - 7;      // (a week of the routine behind her)
   let_('bread'); morning(cal); let_('jug');
   let k = chores.weekReckon(cal.day); assert.equal(k.wilful, 2); assert.ok(!k.due && !k.good);
   rep.add('naughty', 1, 'taking the loaf off the board'); k = chores.weekReckon(cal.day); assert.equal(k.score, 3.5);
-  rep.log('corrected', 1, 'maren'); rep.log('corrected', 1, 'pennock'); k = chores.weekReckon(cal.day); assert.ok(k.close && !k.due, 'near the line: ' + k.score);
-  rep.add('wilful', 1.5, 'home after the curfew bell'); assert.ok(chores.weekReckon(cal.day).due, 'over it');
+  rep.log('corrected', 1, 'maren'); k = chores.weekReckon(cal.day); assert.equal(k.score, 0, 'seen to already: not reckoned again');
+  rep.add('wilful', 3, 'refusing an errand'); rep.add('naughty', 1, 'the pie'); k = chores.weekReckon(cal.day); assert.ok(k.close && !k.due, 'near the line: ' + k.score);
+  rep.add('wilful', 2.5, 'home after the curfew bell'); assert.ok(chores.weekReckon(cal.day).due, 'over it');
+  for (let i = 0; i < 4; i++) rep.log('corrected', 1, 'pennock'); k = chores.weekReckon(cal.day); assert.ok(!k.close && k.corrected === 5 && k.due, 'all seen to, but five corrections in a week: a reckoning of its own');
   chores.settled(); assert.equal(rep.stat('wilful'), 0, 'her wilfulness settled');
+});
+
+test('no reckoning in the first week of the routine', () => {
+  const { chores, cal, rep } = world(); chores.tick(null);
+  rep.add('wilful', 9, 'everything'); assert.ok(!chores.weekReckon(cal.day).due, 'too soon to reckon a week');
 });
 
 test('the week starts again each Lay day; a good week is a little wilful, hardly naughty, nothing seen to', () => {

@@ -87,6 +87,7 @@ function create(w) {
   // (the day's state, begun afresh each day)
   const st = () => { const c = save.state.chores || (save.state.chores = { day: 0, garden: false, errand: null, refusals: [], missed: 0 }); if (c.day !== cal.day) { c.owing = owed(c); c.day = cal.day; c.garden = !!(root.Garden && root.Garden.offToday(w)); c.errand = null; c.left = []; c.bag = { kind: 'basket', contents: [], at: 'home' }; } return c; };      // (left: what she's put down out of doors today, and where)      // (some days her mother has the garden: js/garden.js)
   const change = fn => save.change(s => { st(); fn(s.chores); }, { chores: true });
+  const begun = () => { const c = st(); if (!on() || c.since) return; const log = (save.state.weekLog || []).map(e => e.d); c.since = log.length ? Math.max(2, Math.min(cal.day, ...log)) : cal.day; };      // (a save from before this was kept: from the first thing in its week's record)      // (since: the first day of the routine, for the fair's gates and the week's reckoning)
   // (an errand of her mother's left undone, carried over to be asked again (owing): yesterday's, if it wasn't done; kept over a day with none
   // of her mother's (Lay day, the fair, a shift); done, it's paid)
   function owed(c) { const e = c.errand; if (!e || !E[e.id] || E[e.id].shift) return c.owing || null; return e.state === 'done' ? null : e.id; }
@@ -219,6 +220,7 @@ function create(w) {
   // ── Breakfast: the asking. (Played at home, the morning she wakes: js/world.js's morning.)
   async function breakfast(P, o) {
     if (!on() || !P || !P.npc) return;
+    begun();
     st();      // (the day begun: yesterday's errand, if it was left undone, owed)
     if (root.Fair) root.Fair.arm(w);      // (the fair's days set, once its gates are met)
     if (root.Agnes) root.Agnes.morning(w);      // (after the fair: the kiss heard of; the afternoon in the wood, gone by)
@@ -249,13 +251,19 @@ function create(w) {
   // heavier, and each correction she's had besides (needing them more than once in a week is the very thing a maintenance correction's
   // for). Over the line, she's set right there and then, all three ways, her mother going through the week as she does; near it, a word;
   // a good week (a little wilful, hardly naughty, nothing that needed seeing to), said so. Midweek, nearing the line, her mother warns her.
-  const WEEK = { DUE: 7, WARN: 4.5, W: { wilful: 1, naughty: 1.5, corrected: 1 } };
+  const WEEK = { DUE: 7, WARN: 4.5, MANY: 5, W: { wilful: 1, naughty: 1.5, corrected: 0 } };      // (MANY: corrections in a week that are a reckoning of their own, all seen to as they were or not)
   const lastLay = day => { const wd = root.Calendar ? root.Calendar.weekday(day) : ((day - 1) % 7) + 1; return day - (wd === 7 ? 7 : wd); };
   function weekReckon(day) {
     const from = lastLay(day), items = rep.week ? rep.week(from, day) : []; let score = 0, wilful = 0, naughty = 0, corrected = 0;
-    for (const e of items) { score += e.n * (WEEK.W[e.st] || 0); if (e.st === 'wilful') wilful += e.n; else if (e.st === 'naughty') naughty += e.n; else if (e.st === 'corrected') corrected++; }
+    // (what a correction's already seen to isn't reckoned again: only what's been let go by since the last one, any giver's, counts toward
+    // the line; and the corrections themselves are counted, not weighed: her mother's own question is whether she's needed so many)
+    const open = []; let pend = [];
+    for (const e of items) { if (e.st === 'corrected') pend = []; else if (e.st === 'wilful' || e.st === 'naughty') pend.push(e); }
+    for (const e of items) if (e.st !== 'corrected' && pend.includes(e)) open.push(e);
+    for (const e of items) { score += pend.includes(e) ? e.n * (WEEK.W[e.st] || 0) : 0; if (e.st === 'wilful') wilful += e.n; else if (e.st === 'naughty') naughty += e.n; else if (e.st === 'corrected') corrected++; }
     score = Math.max(0, Math.round(score * 10) / 10);
-    return { from, items, score, wilful, naughty, corrected, due: score >= WEEK.DUE, close: score >= WEEK.WARN, good: wilful <= 1 && naughty < 1 && corrected === 0 };
+    const fresh = cal.day - (st().since || cal.day) >= 7;      // (not in her first week of the routine: there's been no week yet to reckon)
+    return { from, items, open, score, wilful, naughty, corrected, due: fresh && (score >= WEEK.DUE || corrected >= WEEK.MANY), close: fresh && score >= WEEK.WARN, close: score >= WEEK.WARN, good: wilful <= 1 && naughty < 1 && corrected === 0 };
   }
   // (the Lay day morning's word on the week, and the correction, if it's come to that)
   async function weekly(P) {
@@ -444,7 +452,7 @@ function create(w) {
   function shiftDone(id, o) {
     const e = errand(); if (!e || e.key !== id) return;
     if (!(o && o.short)) { if (e.trust) rep.trusts(e.trust, 1); if (e.quest && w.q.stateOf && w.q.stateOf(e.quest) === 'offered') w.complete(e.quest); }
-    change(c => { c.errand.state = 'done'; c.errand.short = !!(o && o.short); }); w.refresh();
+    change(c => { c.errand.state = 'done'; c.errand.short = !!(o && o.short); if (!(o && o.short)) { c.worked = c.worked || {}; c.worked[id] = (c.worked[id] || 0) + 1; } }); w.refresh();      // (worked: shifts seen through, each kind, toward the fair's gates: js/fair.js)
   }
   // Home with it: handed to her mother, and her word for it.
   async function leaveHome(P, e, tb) {
@@ -572,7 +580,8 @@ function create(w) {
     if (key === 'smith' && c.potAt === 'forge' && cal.day > (c.potSince || 0) && !cal.lay && cal.minute < H('18:00')) return true;      // (the pot, mended: asked for at the forge)
     return false;
   }
-  return { errandWith, canTake, weekReckon, weekly, weekWarn, WEEK, savedHand, takeUp, caught, owing, buttDry, gardenDry, pack, stowable, stow, has, handIn, through, setBy, maintenance, slid, leftAt, pickedUp, basketWhere, noBasket, canFilled, canOffer, offer, marenTalk, carried, forgot, remind, fill, on, breakfast, answer, wont, due, settled, shiftDone, fulfil, owes, objectives, gardenDone, gardenTended, actions, tick, dress, objective, journalLine, pick, prop, ERRANDS: E };
+  const since = () => st().since || 0, worked = id => { const n = (st().worked || {})[id]; if (n != null) return n; const q = id === 'inn' ? 'abney.work' : id === 'bakery' ? 'pennock.helps' : null; return q && w.q.done && w.q.done(q) ? 1 : 0; };      // (a save from before the count was kept: its first shift, if that's done)
+  return { since, worked, errandWith, canTake, weekReckon, weekly, weekWarn, WEEK, savedHand, takeUp, caught, owing, buttDry, gardenDry, pack, stowable, stow, has, handIn, through, setBy, maintenance, slid, leftAt, pickedUp, basketWhere, noBasket, canFilled, canOffer, offer, marenTalk, carried, forgot, remind, fill, on, breakfast, answer, wont, due, settled, shiftDone, fulfil, owes, objectives, gardenDone, gardenTended, actions, tick, dress, objective, journalLine, pick, prop, ERRANDS: E };
 }
 
 root.Chores = { create, prop, putIn, takeOut, basketOf, MAKE, PIE, POT, LOAF, INSIDE };

@@ -162,11 +162,7 @@ function create(view, ui) {
     const F = root.Fair, d = cal.day, fl = save.state.flags || {}, herbs = save.state.herbs || {}, wd = x => root.Calendar.weekday(x), names = x => 'day ' + x + ' (' + root.Calendar.dayName(x) + ')';
     const next = k => { let x = d; while (wd(x) !== k) x++; return x; };
     const ch = save.state.chores || {}, innAsked = (ch.asked || []).includes('inn');
-    const rows = [
-      { label: 'The inn’s evening worked (abney.work)', done: q.done('abney.work'), note: q.done('abney.work') ? '' : (innAsked ? 'asked before: comes round again on a Carrier’s day' : 'asked at breakfast on a Carrier’s day, once its turn comes') + '; next Carrier’s day: ' + names(next(4)) },
-      { label: 'Grandmother’s first herb learnt', done: (herbs.n || 0) >= 1, note: (herbs.n || 0) >= 1 ? herbs.n + ' learnt' : 'visit Grandmother: she asks for one' },
-      { label: 'Bo met', done: fl['bo-met'] != null, note: fl['bo-met'] != null ? 'day ' + fl['bo-met'] : 'talk to Bo, or help with the flock when it strays' },
-    ];
+    const rows = (F ? F.GATES : []).map(g => ({ label: g.label, done: g.ok(w), note: g.note ? g.note(w) : '' }));      // (the fair's gates, as js/fair.js has them)
     const s = F ? F.stateOf(w) : {}, met = F ? F.gatesMet(w) : false;
     rows.push({ label: 'Gates met', done: met, note: met ? (s.day ? '' : 'the days are set the next morning') : '' });
     if (s.day) { rows.push({ label: 'Planting finishes', done: d >= s.planted, note: names(s.planted) }); rows.push({ label: 'Fitting', key: 'fitted', done: !!s.fitted, note: names(F.fitDay(w)) + ' at four' }); rows.push({ label: 'The fair', done: d > s.day, note: names(s.day) + (d < s.day ? ' (' + (s.day - d) + ' days)' : '') }); }
@@ -196,10 +192,12 @@ function create(view, ui) {
     // dress fitted today; and whatever happens at it, or after, cleared (the day's own errands and morning, the kiss, Agnes's quest, Bess's
     // frock); then the night passed, straight to fair day's morning)
     if (o.fairReady) {
-      for (const r of ['hulda.cloak', 'maren.walk', 'maren.homecoming', 'maren.chores', 'abney.work']) if (!q.done(r)) q.complete(r);
+      for (const r of ['hulda.cloak', 'maren.walk', 'maren.homecoming', 'maren.chores', 'abney.work', 'pennock.helps', 'tom.meet', 'tom.dares']) if (!q.done(r)) q.complete(r);
       const D = cal.day, night = root.Evening ? root.Evening.night(cal) : D;
       save.change(s => {
-        s.herbs = s.herbs || { n: 0, asked: null, have: false, day: 0 }; if ((s.herbs.n || 0) < 1) s.herbs.n = 1;
+        s.herbs = s.herbs || { n: 0, asked: null, have: false, day: 0 }; if ((s.herbs.n || 0) < 3) s.herbs.n = 3;
+        s.chores = s.chores || {}; if (!s.chores.since || D - s.chores.since < 14) s.chores.since = D - 14;      // (as if begun a fortnight ago, early days or not)
+        s.chores.worked = Object.assign({}, s.chores.worked); for (const k of ['bakery', 'inn']) s.chores.worked[k] = Math.max(2, s.chores.worked[k] || 0);
         s.flags = s.flags || {}; if (!s.flags['bo-met']) s.flags['bo-met'] = D; if (!s.flags['fair-told']) s.flags['fair-told'] = D - 6;
         for (const k of Object.keys(s.flags)) if (/^(fair-morning|fair-kiss|fair-kiss-heard|bess-frock|fair-up-)/.test(k)) delete s.flags[k];
         s.fair = { planted: D - 6, day: D + 1, fitted: D, late: false, spoil: {} }; s.fairday = null;

@@ -654,7 +654,7 @@ const marenClose = async (S, how, own) => {
 };
 // ── The week, on Lay day mornings (js/chores.js's weekly): k = { items: [{ d, st, n, why }], score, wilful, naughty, corrected }.
 // (what she did, as her mother tells it back: the week's reasons, most weighed first, each once)
-const weekWhys = (k, st, max) => { const seen = new Set(); return (k.items || []).filter(e => e.st === st && e.n > 0 && e.why).sort((a, b) => b.n - a.n)
+const weekWhys = (k, st, max) => { const seen = new Set(); return (k.open || k.items || []).filter(e => e.st === st && e.n > 0 && e.why).sort((a, b) => b.n - a.n)
   .filter(e => { const t = e.why.toLowerCase(); if (seen.has(t)) return false; seen.add(t); return true; }).slice(0, max || 3).map(e => e.why.charAt(0).toUpperCase() + e.why.slice(1) + '.'); };
 const GIVERS = { maren: 'me', pennock: 'Mistress Pennock', abney: 'Mistress Abney', smith: 'Master Ferrier', willie: 'Master William', hulda: 'your grandmother', agnes: 'Agnes' };
 const weekDue = k => [

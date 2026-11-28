@@ -23,11 +23,17 @@ const weekday = d => ((Math.max(1, d) - 1) % 7) + 1;
 const stateOf = w => w.save.state.fair || (w.save.state.fair = { planted: 0, day: 0, fitted: 0, late: false, spoil: {} });
 const change = (w, fn) => w.save.change(s => { stateOf(w); fn(s.fair); }, { fair: true });
 
-// The gates: the inn's evening worked, the first of Grandmother's herbs learnt, Bo met.
-function gatesMet(w) {
-  const q = w.q, fl = w.save.state.flags || {}, herbs = w.save.state.herbs || {};
-  return !!(q && q.done && q.done('abney.work')) && (herbs.n || 0) >= 1 && !!fl['bo-met'];
-}
+// The gates: a proper while of her days first. Two weeks of the routine; Grandmother's three herbs learnt; Tom's dares taken; the bakery and
+// the inn both worked, twice each; Bo met. Each one a row of the debug's Fair tab (GATES).
+const GATES = [
+  { label: 'Two weeks of the routine', ok: w => !!w.chores && !!w.chores.since() && w.cal.day - w.chores.since() >= 14, note: w => w.chores && w.chores.since() ? 'day ' + (w.cal.day - w.chores.since()) + ' of 14' : 'the chores not agreed yet' },
+  { label: 'Grandmother’s three herbs learnt', ok: w => ((w.save.state.herbs || {}).n || 0) >= 3, note: w => ((w.save.state.herbs || {}).n || 0) + ' of 3' },
+  { label: 'Tom’s dares taken (tom.dares)', ok: w => !!(w.q && w.q.done && w.q.done('tom.dares')) },
+  { label: 'The bakery worked twice', ok: w => !!w.chores && w.chores.worked('bakery') >= 2, note: w => (w.chores ? w.chores.worked('bakery') : 0) + ' of 2' },
+  { label: 'The inn worked twice', ok: w => !!w.chores && w.chores.worked('inn') >= 2 && !!(w.q && w.q.done && w.q.done('abney.work')), note: w => (w.chores ? w.chores.worked('inn') : 0) + ' of 2' },
+  { label: 'Bo met', ok: w => !!(w.save.state.flags || {})['bo-met'] },
+];
+const gatesMet = w => GATES.every(g => g.ok(w));
 // Each morning: once the gates are met, the days are set: the planting's last on the next Sixth Day (today, if it's one), the fair a week on.
 function arm(w) {
   const s = stateOf(w), d = w.cal.day; if (s.day || !(w.chores && w.chores.on()) || !gatesMet(w)) return;
@@ -110,7 +116,7 @@ function objective(w) {
 
 // (what's on the dress, all told: 0 clean; a little, under 0.6; spoiled, above)
 const spoilt = w => { const s = stateOf(w).spoil || {}; return (s.earth || 0) + (s.soot || 0) + (s.wet || 0) + (s.tear || 0); };
-const api = { spoilt, frockDue, arm, gatesMet, phase, isFair, marenAt, curfewLifted, breakfast, fittingDue, fitting, gown, spoil, objective, sessions, fitDay, stateOf, FIT, ENDS };
+const api = { GATES, spoilt, frockDue, arm, gatesMet, phase, isFair, marenAt, curfewLifted, breakfast, fittingDue, fitting, gown, spoil, objective, sessions, fitDay, stateOf, FIT, ENDS };
 root.Fair = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
