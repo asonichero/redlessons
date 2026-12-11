@@ -92,9 +92,10 @@ if (vCovA > 0.002) {
 }
 // Draw each live figure's outer layers as depth, kind by kind. Called by the stage before each frame is drawn.
 const _sz = new THREE.Vector2(), _pv = new THREE.Matrix4(), _fr = new THREE.Frustum(), _sp = new THREE.Sphere();
+const within = (o, scene) => { for (; o; o = o.parent) if (o === scene) return true; return false; };
 function clipPass(renderer, scene, camera) {
   renderer.getDrawingBufferSize(_sz); const w = Math.max(1, _sz.x), h = Math.max(1, _sz.y);
-  const inScene = o => { for (; o; o = o.parent) if (o === scene) return true; return false; };
+  const inScene = o => within(o, scene);
   const bg = scene.background, mask = camera.layers.mask, auto = renderer.shadowMap.autoUpdate, rt0 = renderer.getRenderTarget(), cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha();
   scene.background = null; renderer.shadowMap.autoUpdate = false; renderer.setClearColor(0xffffff, 1);
   // (the scene's places brought up to date once, here, rather than by each pass; and the camera's view, to leave out who isn't in it)
@@ -118,6 +119,72 @@ function clipPass(renderer, scene, camera) {
     }
   }
   camera.layers.mask = mask; scene.background = bg; renderer.shadowMap.autoUpdate = auto; renderer.setRenderTarget(rt0); renderer.setClearColor(cc, ca);
+}
+
+// ── Scenery in its thousands (trees, bushes, rocks, flowers): an instanced mesh for each kind of thing, and its outline, drawn only as far as
+// the camera can see it. three.js draws an instanced mesh whole, wherever the camera's looking, so a forest round the village cost every tree in
+// it every frame, those behind the camera and past its far plane with the rest. So before each frame (js/stage.js) the instances in the
+// camera's view (and, for what casts a shadow, in the sun's) are gathered to the front of the mesh's list, and only those are drawn; the
+// outline draws the ones in the camera's view. With the camera and the sun where they were, and nothing hidden or shown, nothing's gathered.
+//   Toon.grove(parent, kinds)       kinds: [{ geo, mat, ink, list: [Matrix4], shadow }]; each given .mesh, .hull, and .hide(i, hidden)
+//   Toon.cull(mesh, { hull })       the same for an instanced mesh already made, its matrices and its count set → { hide(i, hidden) }
+const GROVES = new Set();
+function cull(mesh, o) {
+  o = o || {}; const n = mesh.count, hull = o.hull || null, im = mesh.instanceMatrix;
+  if (hull) hull.instanceMatrix = im;      // (the one list for both, sent to the GPU the once)
+  im.setUsage(THREE.DynamicDrawUsage);
+  // (each instance's bounds: its shape's, outline and all, where it stands and as big as it's made)
+  const base = im.array.slice(0, n * 16), ball = new Float32Array(n * 4), g = (hull || mesh).geometry, M = new THREE.Matrix4(), c = new THREE.Vector3();
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  for (let i = 0; i < n; i++) { M.fromArray(base, i * 16); c.copy(g.boundingSphere.center).applyMatrix4(M); ball[i * 4] = c.x; ball[i * 4 + 1] = c.y; ball[i * 4 + 2] = c.z; ball[i * 4 + 3] = g.boundingSphere.radius * M.getMaxScaleOnAxis(); }
+  const h = { mesh, hull, n, base, ball, hidden: new Uint8Array(n), dirty: true, scene: null };
+  h.hide = (i, on) => { on = on ? 1 : 0; if (h.hidden[i] !== on) { h.hidden[i] = on; h.dirty = true; } };
+  GROVES.add(h); return h;
+}
+function grove(parent, kinds) {
+  for (const k of kinds) {
+    if (!k.list.length) continue;
+    const mesh = new THREE.InstancedMesh(k.geo, k.mat, k.list.length); k.list.forEach((m, i) => mesh.setMatrixAt(i, m)); mesh.castShadow = !!k.shadow; mesh.receiveShadow = true; parent.add(mesh);
+    const hull = k.ink ? new THREE.InstancedMesh(hullGeo(k.geo, k.ink), INKM[0], k.list.length) : null; if (hull) parent.add(hull);      // (no ink, no outline: one so thin is only ever behind its own shape)
+    Object.assign(k, { mesh, hull, hide: cull(mesh, { hull }).hide });
+  }
+  return kinds;
+}
+const _gm = new THREE.Matrix4(), _gf = new THREE.Frustum(), _gk = new Float32Array(32), _gk0 = new Float32Array(32), _gp = new THREE.Vector3();
+let _gs = new Int32Array(1024);
+const copy16 = (out, o, src, s) => { for (let e = 0; e < 16; e++) out[o + e] = src[s + e]; };
+const inFrustum = (pl, x, y, z, r) => { for (let p = 0; p < 6; p++) { const q = pl[p], n = q.normal; if (n.x * x + n.y * y + n.z * z + q.constant < -r) return false; } return true; };
+function cullGroves(scene, camera, sun) {
+  if (!GROVES.size) return;
+  camera.updateMatrixWorld(); _gm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _gf.setFromProjectionMatrix(_gm); _gk.set(_gm.elements, 0);
+  let sf = null;
+  if (sun && sun.castShadow) { sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); sun.shadow.updateMatrices(sun); sf = sun.shadow.getFrustum(); _gk.set(sun.shadow.matrix.elements, 16); }
+  let same = true; for (let i = 0; i < 32; i++) if (_gk[i] !== _gk0[i]) { same = false; break; }
+  _gk0.set(_gk);
+  for (const h of GROVES) {
+    if (same && !h.dirty && h.scene === scene) continue;
+    if (!within(h.mesh, scene)) continue;
+    h.scene = scene; h.dirty = false;
+    const W = h.mesh.matrixWorld.elements, placed = W[0] !== 1 || W[5] !== 1 || W[10] !== 1 || W[12] !== 0 || W[13] !== 0 || W[14] !== 0 || W[1] !== 0 || W[2] !== 0 || W[4] !== 0 || W[6] !== 0 || W[8] !== 0 || W[9] !== 0;
+    const k = placed ? h.mesh.matrixWorld.getMaxScaleOnAxis() : 1, shadow = sf && h.mesh.castShadow, B = h.ball, src = h.base, im = h.mesh.instanceMatrix, out = im.array;
+    if (_gs.length < h.n) _gs = new Int32Array(h.n);
+    let j = 0, s = 0;      // (j: in the camera's view, gathered as found; s: in the sun's only, put after them)
+    for (let i = 0; i < h.n; i++) {
+      if (h.hidden[i]) continue;
+      let x = B[i * 4], y = B[i * 4 + 1], z = B[i * 4 + 2]; const r = B[i * 4 + 3] * k;
+      if (placed) { _gp.set(x, y, z).applyMatrix4(h.mesh.matrixWorld); x = _gp.x; y = _gp.y; z = _gp.z; }
+      if (inFrustum(_gf.planes, x, y, z, r)) { copy16(out, j * 16, src, i * 16); j++; }      // (from the list as it was made: the mesh's own is in last time's order)
+      else if (shadow && inFrustum(sf.planes, x, y, z, r)) _gs[s++] = i;
+    }
+    for (let q = 0; q < s; q++) copy16(out, (j + q) * 16, src, _gs[q] * 16);
+    h.mesh.count = j + s; if (h.hull) h.hull.count = j;
+    im.updateRange.offset = 0; im.updateRange.count = (j + s) * 16; im.needsUpdate = true;
+  }
+}
+// A scene's figures and scenery let go, as its stage stops: their masks freed, and nothing kept of them here.
+function release(scene) {
+  for (const rig of LIVE) if (within(rig.root, scene)) { LIVE.delete(rig); for (const t of rig.clipRT) t.dispose(); }
+  for (const h of GROVES) if (within(h.mesh, scene)) GROVES.delete(h);
 }
 
 // The outline: the same shape pushed out along its normals, drawn from the inside in ink.
@@ -1439,6 +1506,6 @@ const Cut = { LAYER: 1, shown: o => !(o && o.userData && o.userData.cut),
     const walk = (k, top) => { if (!top && k.userData && k.userData.cut) return; k.layers.set(show ? 0 : Cut.LAYER); for (const c of k.children) walk(c, false); };      // (a part cut away in its own right stays so, whatever its parent does)
     if (!show) { const all = k => { k.layers.set(Cut.LAYER); for (const c of k.children) all(c); }; all(o); } else walk(o, true); } };
 root.Cut = Cut;
-const Toon = { make, clipPass, idle, stance, sit, seatFor, makeChair, DIM, SPECS, EXPRS, TUNE, getTune, setTune, resetTune, VARY, SPEC0, varies, getShapes, setShapes, resetShapes, palette, shade, mat, flat, hullGeo, INKM, ell, lathe };
+const Toon = { make, clipPass, grove, cull, cullGroves, release, idle, stance, sit, seatFor, makeChair, DIM, SPECS, EXPRS, TUNE, getTune, setTune, resetTune, VARY, SPEC0, varies, getShapes, setShapes, resetShapes, palette, shade, mat, flat, hullGeo, INKM, ell, lathe };
 root.Toon = Toon;
 })(typeof window !== 'undefined' ? window : globalThis);

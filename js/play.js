@@ -122,11 +122,14 @@ function create(view, opts) {
   // ── The camera by hand. On a touch screen, only the fingers that came down on the view itself count (not the stick's, nor a button's): one
   // turns the camera round, two pinch it nearer or further, freely between the nearest and the furthest. (OrbitControls counts every finger
   // on the screen, so a thumb on the stick and a finger on the view made a pinch.) With a mouse, the wheel steps between near, medium and far.
+  // (each taken off again as the place is left: the view, and now the canvas, outlast it)
+  const unlisten = [];
   { const cv = st.renderer.domElement, host = cv.parentNode; let one = null, pinch = null, wheelAt = 0;
     const orbit = (dx, dy) => { const off = st.camera.position.clone().sub(st.controls.target), sp = new THREE.Spherical().setFromVector3(off);
       sp.theta -= dx * 0.007; sp.phi = Math.max(0.2, Math.min(st.controls.maxPolarAngle, sp.phi - dy * 0.005)); off.setFromSpherical(sp); st.camera.position.copy(st.controls.target).add(off); };
     const gap = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    const on = (type, fn) => host.addEventListener(type, e => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); if (!st.controls.enabled) return; fn(e.targetTouches); }, { capture: true, passive: false });
+    const listen = (el, type, fn, o) => { el.addEventListener(type, fn, o); unlisten.push(() => el.removeEventListener(type, fn, o)); };
+    const on = (type, fn) => listen(host, type, e => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); if (!st.controls.enabled) return; fn(e.targetTouches); }, { capture: true, passive: false });
     const begin = t => { one = t.length === 1 ? { x: t[0].clientX, y: t[0].clientY } : null;
       pinch = t.length >= 2 ? { d: gap(t), z: camZ, r: st.camera.position.distanceTo(st.controls.target) } : null; };
     on('touchstart', begin); on('touchend', begin); on('touchcancel', begin);
@@ -136,7 +139,7 @@ function create(view, opts) {
         if (!opts.camFree && !correcting()) camZ = Math.max(0, Math.min(2, pinch.z + Math.log(k) * 2.4));
         else { const off = st.camera.position.clone().sub(st.controls.target); off.setLength(Math.max(st.controls.minDistance, Math.min(st.controls.maxDistance, pinch.r * k))); st.camera.position.copy(st.controls.target).add(off); } }
     });
-    if (!opts.camFree) cv.addEventListener('wheel', e => { e.preventDefault(); if (!st.controls.enabled) return;
+    if (!opts.camFree) listen(cv, 'wheel', e => { e.preventDefault(); if (!st.controls.enabled) return;
       if (correcting()) { const off = st.camera.position.clone().sub(st.controls.target); off.setLength(Math.max(12, Math.min(110, off.length() * (e.deltaY > 0 ? 1.12 : 0.89)))); st.camera.position.copy(st.controls.target).add(off); return; }      // (in a correction: nearer or further, freely)
       const now = performance.now(); if (now - wheelAt < 220 || Math.abs(e.deltaY) < 1) return; wheelAt = now; camZ = Math.max(0, Math.min(2, Math.round(camZ) + (e.deltaY > 0 ? 1 : -1))); }, { passive: false });
     else st.controls.enableZoom = true;
@@ -432,7 +435,7 @@ function create(view, opts) {
   // (from the seat itself, wherever it stands: getting up, that's where they stand)
   function seatNow(seat, who) { const mo = who === 'npc' ? mm : m; mo.warp(flat(seat.at), seat.facing); mo.sit(seat); mo.sitW = 1; if (who !== 'npc') sitting = seat; }
   // Gone: the stage stopped and its canvas taken away, the conversation box with it.
-  function dispose() { st.stop(); if (talk) talk.destroy(); }
+  function dispose() { for (const f of unlisten.splice(0)) f(); if (talk) talk.destroy(); st.stop(); }
   return { get npcAway() { return npcAway; }, get npcMoving() { return !!npcMoving; }, npcGo, set tiredness(v) { tired.level = v; }, get camHeld() { return camHeld; }, set camHeld(v) { camHeld = !!v; }, get follows() { return !opts.camFree; }, get camZoom() { return Math.round(camZ); }, set camZoom(v) { camZ = ((Math.round(v) % 3) + 3) % 3; }, FOLLOW_NAMES: ['Near', 'Medium', 'Far'], stage: st, mother: mom, npc: mom, get npcMotion() { return mm; }, talk, talkToMother, approach, converse, dispose, wait, collide, castOf, seatNow, get sitting() { return sitting; }, get lying() { return lying; }, set sitting(v) { sitting = v; }, get rig() { return rig; }, get motion() { return m; }, get outfit() { return look.outfit; }, setDress, setOutfit, setGown, get gown() { return gown; }, input, use, frame, tick, world: W, options: () => offer, get offer() { return actOffer(); }, get alt() { return busy() ? null : altOf(true); }, get altAny() { return busy() ? null : altOf(false); },      // (altAny: whatever Q would do now, put-downs included: the touch button's)
     handsFull, putDown, knock, get busy() { return busy(); }, get noRun() { return !!opts.noRun; }, act, take, putOn, sitOn, lieDown, getUp, useDoor, useChest, exitBy, addFigure, removeFigure, figure: key => figs[key] || null, get figures() { return figs; } };
 }

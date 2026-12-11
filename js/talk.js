@@ -69,14 +69,30 @@ function create(stage, opts) {
   const srgb = h => new THREE.Color(h).convertSRGBToLinear();
   const pHemi = new THREE.HemisphereLight(srgb('#fff6ea'), srgb('#8a6a58'), 0.5), pKey = new THREE.DirectionalLight(srgb('#fff0dc'), 0.56), pFill = new THREE.DirectionalLight(srgb('#e4eaff'), 0.12);
   const plights = [pHemi, pKey, pKey.target, pFill, pFill.target];
-  let portrait = null, pbuf = null, pimg = null;      // (portrait: { who } while a line with a speaker is up)
+  let portrait = null, pbuf = null, pimg = null;      // (portrait: { who } while a line with a speaker is up; pbuf: pimg's own pixels)
+  // (read back without waiting for it: copied on the GPU into a buffer as it's drawn, and taken from there a frame or so later once it's done,
+  // rather than the frame stopped there and then until the GPU had caught up with everything asked of it, every frame. In WebGL 2; WebGL 1
+  // has no such buffer, and waits, as it always did)
+  let pbo = null, pboBytes = 0, fence = null, sent = null;      // (sent: what the read under way is of)
+  // (into the frame, the right way up: the GL's rows run up)
+  function shown(cw, ch) { bctx.putImageData(pimg, 0, 0); pctx.setTransform(1, 0, 0, -1, 0, ch); pctx.imageSmoothingEnabled = true; pctx.imageSmoothingQuality = 'high'; pctx.drawImage(big, 0, 0, cw, ch); pctx.setTransform(1, 0, 0, 1, 0, 0); }
+  // (the read under way, taken if it's back, and shown if it's still of who's speaking, at the size she's shown; false: not back yet)
+  function collect(gl) {
+    const s = gl.clientWaitSync(fence, 0, 0); if (s === gl.TIMEOUT_EXPIRED) return false;
+    gl.deleteSync(fence); fence = null;
+    if (s !== gl.WAIT_FAILED && portrait && portrait.who === sent.who && pbuf.length === sent.bytes && pcan.width === sent.cw && pcan.height === sent.ch) {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pbuf); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); shown(sent.cw, sent.ch); }
+    return true;
+  }
   function drawPortrait(renderer, scene) {
+    const gl = renderer.getContext(), async = renderer.capabilities.isWebGL2;
+    if (fence && !collect(gl)) return;      // (the last one not back yet: no new one till it is)
     if (!portrait || !el.classList.contains('on')) return;
     const c = cast[portrait.who]; if (!c || !c.rig || !c.rig.headGroup) return;      // (no figure: a voice from behind a door, unseen)
     // (drawn at twice the size and scaled down, so the fine lines of her face — lashes, brows, the set of the mouth — read as they do close to)
     const dpr = Math.min(2, root.devicePixelRatio || 1), cw = Math.max(2, Math.round(frame.clientWidth * dpr)), ch = Math.max(2, Math.round(frame.clientHeight * dpr));
     const ss = dpr >= 2 ? 1.5 : 2, w = Math.round(cw * ss), h = Math.round(ch * ss);
-    if (prt.width !== w || prt.height !== h) { prt.setSize(w, h); big.width = w; big.height = h; pbuf = new Uint8Array(w * h * 4); pimg = bctx.createImageData(w, h); }
+    if (prt.width !== w || prt.height !== h) { prt.setSize(w, h); big.width = w; big.height = h; pimg = bctx.createImageData(w, h); pbuf = new Uint8Array(pimg.data.buffer); }
     if (pcan.width !== cw || pcan.height !== ch) { pcan.width = cw; pcan.height = ch; }
     // (in front of her face, a little to her side, looking at it)
     const rig = c.rig, head = rig.headGroup.getWorldPosition(new V3()), q = rig.neck.getWorldQuaternion(new THREE.Quaternion());
@@ -95,9 +111,13 @@ function create(stage, opts) {
     renderer.setRenderTarget(prt); renderer.clear(); renderer.render(scene, pcam); renderer.setRenderTarget(rt0);
     for (const l of plights) scene.remove(l);
     for (const o of hidden) o.visible = true; scene.background = bg; scene.fog = fog; renderer.shadowMap.autoUpdate = sAuto;
-    renderer.readRenderTargetPixels(prt, 0, 0, w, h, pbuf);
-    const d = pimg.data, row = w * 4; for (let y = 0; y < h; y++) d.set(pbuf.subarray((h - 1 - y) * row, (h - y) * row), y * row);      // (flipped: its rows run up)
-    bctx.putImageData(pimg, 0, 0); pctx.imageSmoothingEnabled = true; pctx.imageSmoothingQuality = 'high'; pctx.drawImage(big, 0, 0, cw, ch);
+    if (!async) { renderer.readRenderTargetPixels(prt, 0, 0, w, h, pbuf); shown(cw, ch); return; }
+    renderer.setRenderTarget(prt);
+    if (!pbo) pbo = gl.createBuffer();
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo); if (pboBytes !== pbuf.length) { gl.bufferData(gl.PIXEL_PACK_BUFFER, pbuf.length, gl.STREAM_READ); pboBytes = pbuf.length; }
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); sent = { who: portrait.who, bytes: pbuf.length, cw, ch };
+    renderer.setRenderTarget(rt0);
   }
   (stage.overlays || (stage.overlays = [])).push(drawPortrait);
 
@@ -202,7 +222,8 @@ function create(stage, opts) {
   // Advance: finish the line being typed, or go on.
   function next() { if (A && A.init) A.init(); if (picking) return; if (typing) { typing.done(); return; } if (waiting) { const w = waiting; waiting = null; w(); } }
   // (a click or tap anywhere goes on, not only on the box: anywhere but another button or link, which keep their own)
-  root.document.addEventListener('click', e => { if (!el.classList.contains('on')) return; const t = e.target; if (!el.contains(t) && t.closest && t.closest('button, a, select, input, textarea')) return; next(); });
+  const clicked = e => { if (!el.classList.contains('on')) return; const t = e.target; if (!el.contains(t) && t.closest && t.closest('button, a, select, input, textarea')) return; next(); };
+  root.document.addEventListener('click', clicked);
   const keys = e => {
     if (!el.classList.contains('on')) return;
     // (the number keys over the letters, or on the number pad; Enter either one)
@@ -287,7 +308,11 @@ function create(stage, opts) {
     return museQ.then(() => n);
   }
   // (done with: its box, its keys)
-  function destroy() { root.removeEventListener('keydown', keys, true); el.remove(); clearTimeout(autoT); for (const k in rest) clearTimeout(rest[k]); if (voice) voice.stop(); if (playing) document.body.classList.remove('talking'); playing = false; }
+  function destroy() {
+    root.removeEventListener('keydown', keys, true); root.document.removeEventListener('click', clicked); el.remove();
+    clearTimeout(autoT); for (const k in rest) clearTimeout(rest[k]); if (voice) voice.stop(); if (playing) document.body.classList.remove('talking'); playing = false;
+    const gl = stage.renderer.getContext(); if (fence) gl.deleteSync(fence); if (pbo) gl.deleteBuffer(pbo); fence = pbo = null; prt.dispose();      // (and the portrait's own, on the GPU)
+  }
   return { play, settle, next, muse, caption, captionOff, face, relax, destroy, get fresh() { return fresh; }, get playing() { return playing; }, get handing() { return !!handing; }, el, cast };      // (handing: a conversation's just ended, its camera held a moment for one to follow on)
 }
 

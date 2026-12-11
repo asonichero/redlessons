@@ -7,11 +7,29 @@
 const THREE = root.THREE, T = root.Toon, srgb = h => new THREE.Color(h).convertSRGBToLinear();
 
 
+// One renderer for the page, handed on from each stage to the next (the world makes a new stage for every place it goes into): its shaders
+// compiled the once, not again for every place, and no context left behind each time for the browser to clear away when it gets round to it
+// (past sixteen it warns, and drops the oldest). Two stages at once, and the second has one of its own, let go of when it stops.
+let spare = null;
+// Everything a scene put on the GPU let go of, as its stage stops: its shapes, its pictures, the figures' skeletons, the sun's shadow. (Not its
+// materials: their shaders are kept, for the next place to use; what's left of them goes with the scene.)
+function free(scene) {
+  const pics = new Set();
+  scene.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.isInstancedMesh) o.dispose();
+    if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose();
+    if (o.isLight && o.shadow) for (const k of ['map', 'mapPass']) if (o.shadow[k]) { o.shadow[k].dispose(); o.shadow[k] = null; }
+    for (const m of [].concat(o.material || [])) for (const k in m) if (m[k] && m[k].isTexture) pics.add(m[k]);
+  });
+  for (const t of pics) t.dispose();
+}
+
 function create(view, opts) {
   opts = opts || {};
   // (the drawing buffer isn't kept between frames: the one picture taken of it (a save's backdrop) is read as it's drawn; and no finer than one and
   // a half pixels to the point, which on the sharpest screens is near half the pixels of two, and hard to tell apart)
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = spare || new THREE.WebGLRenderer({ antialias: true }); spare = null;
   renderer.outputEncoding = THREE.sRGBEncoding; renderer.setPixelRatio(Math.min(1.5, root.devicePixelRatio || 1));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   view.appendChild(renderer.domElement);
@@ -19,7 +37,8 @@ function create(view, opts) {
   const camera = new THREE.PerspectiveCamera(opts.fov || 34, 1, 0.5, 600);
   // (a left drag always goes round, whatever's held: Shift is to run, and the controls would take it, with Ctrl or Cmd, to mean pan. Seen
   // first, before the controls' own listener, the press is made to look unmodified to them)
-  renderer.domElement.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') for (const k of ['shiftKey', 'ctrlKey', 'metaKey']) Object.defineProperty(e, k, { value: false }); }, true);
+  const unshift = e => { if (e.pointerType === 'mouse') for (const k of ['shiftKey', 'ctrlKey', 'metaKey']) Object.defineProperty(e, k, { value: false }); };
+  renderer.domElement.addEventListener('pointerdown', unshift, true);
   const controls = new THREE.OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true; controls.dampingFactor = 0.08; controls.minDistance = 10; controls.maxDistance = 140; controls.minPolarAngle = 0.01; controls.maxPolarAngle = Math.PI - 0.01;      // (all the way round, over and under: the floor, like the walls, faces in, so from below it isn't drawn)
   // Light: a warm sky and a bounce off the floor, and the sun through the window, which casts the shadows.
@@ -61,10 +80,20 @@ function create(view, opts) {
     };
     requestAnimationFrame(loop);
   }
-  // A frame: first each figure's outer clothes as depth (so the parts under them show their colour only where they poke through), then the scene.
-  // (and then anything drawn over it, such as a speaker's portrait: api.overlays, each fn(renderer, scene, camera))
-  function draw() { if (T && T.clipPass) T.clipPass(renderer, scene, camera); renderer.render(scene, camera); for (const f of api.overlays) f(renderer, scene, camera); }
-  function stop() { running = false; root.removeEventListener('resize', resize); renderer.dispose(); if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement); }
+  // A frame: first each figure's outer clothes as depth (so the parts under them show their colour only where they poke through), then the scene,
+  // its scenery only as far as the camera (and the sun) can see it (js/toon.js's groves).
+  // (and then anything drawn over it, such as a speaker's portrait: api.overlays, each fn(renderer, scene, camera)). Once stopped, nothing: the
+  // renderer's the next stage's by then.
+  let stopped = false;
+  function draw() { if (stopped) return; if (T && T.clipPass) T.clipPass(renderer, scene, camera); if (T && T.cullGroves) T.cullGroves(scene, camera, sun); renderer.render(scene, camera); for (const f of api.overlays) f(renderer, scene, camera); }
+  function stop() {
+    if (stopped) return; stopped = true; running = false; root.removeEventListener('resize', resize);
+    renderer.domElement.removeEventListener('pointerdown', unshift, true); controls.dispose();
+    free(scene); if (T && T.release) T.release(scene);
+    if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);
+    renderer.setRenderTarget(null);
+    if (spare) { renderer.dispose(); renderer.forceContextLoss(); } else spare = renderer;      // (kept for the next stage; or, one kept already, let go)
+  }
   // Characters cast shadows (their outlines do not); they take none themselves, which keeps their shading clean.
   const cast = rig => { for (const m of rig.meshes) m.castShadow = true; };
   // (held: the loop idles, for stepping frames by hand)

@@ -128,18 +128,14 @@ function build(scene, opts) {
     for (const t of trees) t.parts = t.parts.filter(([k, i]) => keep(k.list[i]));
     for (const k of inst) { const map = new Map(), kept = []; k.list.forEach((mm, i) => { if (keep(mm)) { map.set(i, kept.length); kept.push(mm); } }); k.list = kept; k.remap = map; }
     for (const t of trees) t.parts = t.parts.map(([k, i]) => [k, k.remap.get(i)]); }
-  for (const k of inst) {
-    if (!k.list.length) continue;
-    const m = new THREE.InstancedMesh(k.geo, k.mat, k.list.length); k.list.forEach((mm, i) => m.setMatrixAt(i, mm)); m.castShadow = !crowns.has(k); m.receiveShadow = true; root_.add(m);
-    const h = new THREE.InstancedMesh(T.hullGeo(k.geo, k.ink), T.INKM[0], k.list.length); k.list.forEach((mm, i) => h.setMatrixAt(i, mm)); root_.add(h);
-    k.mesh = m; k.hull = h;
-  }
+  for (const k of inst) k.shadow = !crowns.has(k);
+  T.grove(root_, inst);      // (drawn only as far as the camera can see them: js/toon.js)
   // A tree standing between the camera and her isn't drawn while it's there: any nearer the camera than she is and in the middle three
   // quarters of the frame's width (as a room's walls are, the near ones put out of the way), or right by the camera. camera: the camera itself
   // (its direction and field of view), or only its position (then just the trees on the line to her).
-  const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), FWD = new V3(), BAND = 0.75;
+  const FWD = new V3(), BAND = 0.75;
   function occlude(camera, at, clearR) {      // (clearR: and every tree within that of her, too)
-    const cam = camera.isCamera ? camera.position : camera, ax = cam.x, az = cam.z, bx = at.x - ax, bz = at.z - az, L2 = bx * bx + bz * bz || 1, dirty = new Set();
+    const cam = camera.isCamera ? camera.position : camera, ax = cam.x, az = cam.z, bx = at.x - ax, bz = at.z - az, L2 = bx * bx + bz * bz || 1;
     let fx = 0, fz = 0, lim = 0, dT = 0;      // (the camera's way across the ground, how wide the band is, and how far she is along it)
     if (camera.isCamera) { camera.getWorldDirection(FWD); const h = Math.hypot(FWD.x, FWD.z);
       if (h > 0.25) { fx = FWD.x / h; fz = FWD.z / h; lim = BAND * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect; dT = bx * fx + bz * fz; } }
@@ -150,9 +146,8 @@ function build(scene, opts) {
       const inBand = lim > 0 && d + t.cr > 0 && d - t.cr < dT - 3 && (side - t.cr) < lim * Math.max(d, 1);      // (its crown nearer than her, and reaching into the middle of the frame: trunk and crown as one)
       const hide = inBand || (u > 0 && u < 0.97 && dx * dx + dz * dz < (t.r + 2.5) ** 2) || vx * vx + vz * vz < (t.r + 6) ** 2 || (!!clearR && (t.x - at.x) ** 2 + (t.z - at.z) ** 2 < (clearR + t.cr) ** 2);
       if (hide === t.hidden) continue; t.hidden = hide;
-      for (const [k, i] of t.parts) { const mm = hide ? ZERO : k.list[i]; k.mesh.setMatrixAt(i, mm); k.hull.setMatrixAt(i, mm); dirty.add(k); }
+      for (const [k, i] of t.parts) k.hide(i, hide);
     }
-    for (const k of dirty) { k.mesh.instanceMatrix.needsUpdate = true; k.hull.instanceMatrix.needsUpdate = true; }
   }
 
   // ── The spots.
@@ -219,7 +214,7 @@ function build(scene, opts) {
     for (let k = 0; k < 4200 && (n.some(v => v < 700) || nt < 1400); k++) { const x = (r2() * 2 - 1) * MX, z = MZ0 + 10 + r2() * (MZ1 - MZ0 - 14); if (onLane(x, z)) continue;
       if (k % 3) { const c = Math.floor(r2() * 4); if (n[c] < 700) { M.compose(P.set(x, 1.2 + r2() * 0.8, z), Q.identity(), SC.set(1, 0.8, 1)); fl[c].setMatrixAt(n[c]++, M); } }
       else if (nt < 1400) { M.compose(P.set(x, 0, z), Q.setFromEuler(E.set((r2() - 0.5) * 0.4, r2() * 6, (r2() - 0.5) * 0.4)), SC.set(1, 0.7 + r2() * 0.7, 1)); tuft.setMatrixAt(nt++, M); } }
-    fl.forEach((m, c) => { m.count = n[c]; m.castShadow = false; root_.add(m); }); tuft.count = nt; tuft.castShadow = false; root_.add(tuft);
+    fl.forEach((m, c) => { m.count = n[c]; m.castShadow = false; root_.add(m); T.cull(m); }); tuft.count = nt; tuft.castShadow = false; root_.add(tuft); T.cull(tuft);
     // (lone oaks, out in it)
     for (const [x, z] of [[-150, MZ0 + 90], [120, MZ0 + 60], [170, MZ0 + 210], [-110, MZ0 + 250]]) { const h = 56; const tw = 2.6;
       solid(root_, new THREE.CylinderGeometry(0.75 * tw, tw, h * 0.7, 9).translate(0, h * 0.35, 0), toonMap(barkT), x, 0, z, { ink: 0.12 });

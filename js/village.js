@@ -578,9 +578,8 @@ function build(scene, opts) {
   for (const [x, z] of orchard) { const h = 16 + r() * 4; put(trunk, x, 0, z, 1.4, h, 1.4, r() * 6); const s1 = 11 + r() * 3; put(apple[Math.floor(r() * 2)], x, h + 4, z, s1, s1 * 0.6, s1, r() * 6);
     for (let q = 0; q < 6; q++) { const a = r() * 6.3, d = 4 + r() * 7; put(fruit, x + Math.cos(a) * d, h + 1 + r() * 6, z + Math.sin(a) * d, 0.8, 0.8, 0.8, 0); }
     world.obstacles.push({ x, z, r: 3.4 }); }
-  for (const k of inst) { if (!k.list.length) continue;
-    const m = new THREE.InstancedMesh(k.geo, k.mat, k.list.length); k.list.forEach((mm, i) => m.setMatrixAt(i, mm)); m.castShadow = k === trunk; m.receiveShadow = true; root_.add(m);
-    const h = new THREE.InstancedMesh(T.hullGeo(k.geo, k.ink), T.INKM[0], k.list.length); k.list.forEach((mm, i) => h.setMatrixAt(i, mm)); root_.add(h); }
+  for (const k of inst) k.shadow = k === trunk;
+  T.grove(root_, inst);      // (drawn only as far as the camera can see them: js/toon.js)
 
   // ── Where she can be: inside the hedges (and out at the meadow gate, to the wood). ──
   world.bounds = null;

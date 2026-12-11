@@ -37,7 +37,7 @@ function build(scene) {
   { const fg = new THREE.SphereGeometry(0.5, 6, 4), cols = ['#f2d24a', '#e8e4f0', '#c86a9a', '#5a7ad8'], fl = cols.map(c => new THREE.InstancedMesh(fg, T.mat(c), 500)), n = [0, 0, 0, 0], M = new THREE.Matrix4();
     for (let k = 0; k < 4000; k++) { const x = LANE.x0 - 40 + r() * (YARD.x1 - LANE.x0 + 120), z = -240 + r() * 520; const inYard = x > YARD.x0 - 6 && x < YARD.x1 + 6 && z > YARD.z0 - 6 && z < YARD.z1 + 6;
       if (inYard || Math.abs(z - LANE.z) < 28 || z < (x < YARD.x0 - 20 ? -100 : -150)) continue; const c = k % 4; if (n[c] >= 500) continue; M.makeTranslation(x, 1.2 + r() * 0.8, z); fl[c].setMatrixAt(n[c]++, M); }
-    fl.forEach((m, c) => { m.count = n[c]; m.castShadow = false; root_.add(m); }); }
+    fl.forEach((m, c) => { m.count = n[c]; m.castShadow = false; root_.add(m); T.cull(m); }); }
 
   // ── The fence round the holding, its gate where the lane comes in: Master Fowler's to open.
   const fenceM = T.mat('#7a5a38');
@@ -117,9 +117,8 @@ function build(scene) {
   for (let k = 0; k < 340; k++) { const x = LANE.x0 - 300 + r() * (YARD.x1 - LANE.x0 + 500), z = (x < YARD.x0 - 20 ? -115 : -175) - r() * 420; tree(x, z); }      // (the wood, north)
   for (let k = 0; k < 80; k++) { const x = LANE.x0 - 80 - r() * 300, z = -180 + r() * 480; if (Math.abs(z - LANE.z) < 32) continue; tree(x, z); }      // (and round the west, either side of the lane)
   for (let k = 0; k < 12; k++) { const x = LANE.x0 + r() * (YARD.x1 - LANE.x0 + 200), z = 180 + r() * 340; tree(x, z); }      // (a few, far out in the meadow)
-  for (const k of inst) { if (!k.list.length) continue;
-    const m = new THREE.InstancedMesh(k.geo, k.mat, k.list.length); k.list.forEach((mm, i) => m.setMatrixAt(i, mm)); m.castShadow = k === trunk; m.receiveShadow = true; root_.add(m);
-    const h = new THREE.InstancedMesh(T.hullGeo(k.geo, k.ink), T.INKM[0], k.list.length); k.list.forEach((mm, i) => h.setMatrixAt(i, mm)); root_.add(h); }
+  for (const k of inst) k.shadow = k === trunk;
+  T.grove(root_, inst);      // (drawn only as far as the camera can see them: js/toon.js)
 
   // ── Where she can go: the lane, between its hedges; through the gate, once it's open, the holding.
   // (who: Peter, his grandfather: the holding's theirs, gate or no. Her: the lane; inside, once she's been let in (world.letIn); and from the one
