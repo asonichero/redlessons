@@ -716,9 +716,14 @@ function withHems(g, src, r) {
 }
 // An outline round a mesh: for a plain one, a child; for a skinned one, a second skinned mesh on the same skeleton (mat: its own, e.g. sharing hidden regions).
 // (an outline's hull is kept with the geometry it's made from, so figures sharing a body share its hull too)
+// (redlessons: INKK, the ink's weight, a multiple of fenwick's own: Figure.setInk(k), before figures are made; the shared hulls made again for it)
+let INKK = 1;
+const INKU = { value: 0.0045 };
 function ink(mesh, w, F, m, hem) {
+  w *= INKK; if (hem) hem *= Math.sqrt(INKK);
   if (mesh.isSkinnedMesh) {
-    const g = mesh.geometry, hg = g.userData.shared ? (g.userData.hull = g.userData.hull || hullGeo(g, w, hem)) : hullGeo(g, w, hem);
+    const g = mesh.geometry; if (g.userData.shared && g.userData.hullK !== INKK) { g.userData.hull = null; g.userData.hullK = INKK; }
+    const hg = g.userData.shared ? (g.userData.hull = g.userData.hull || hullGeo(g, w, hem)) : hullGeo(g, w, hem);
     const h = skinned(F, hg, m || (morphed(g) ? INKM.morph : INKM.skinned)); h.castShadow = false; mesh.userData.hull = h; return h;
   }
   const h = new THREE.Mesh(hullGeo(mesh.geometry, w), INKM.plain); mesh.add(h); return h;
@@ -1959,7 +1964,43 @@ function setKeys(mesh, keys) {
   const dict = mesh.geometry.userData.keys || {}, inf = mesh.morphTargetInfluences;
   if (inf) for (const k in dict) inf[dict[k]] = keys[k] || 0;
 }
+// (redlessons: a figure's own shape past what the model's keys give: spec.shape { hips, seat, thighs }, each 0–1 with 0.5 the model as it is.
+// Its geometry copied for it (only what it wears, when it first wears it) and each point moved by how much the hips, glutes and thighs hold
+// it, in the model's own space (metres, facing +z): the hips wider, the seat fuller behind, the thighs rounder. Its own outlines go with it.)
+function shaped(T, sh) {
+  const B = {}; T.order.forEach((n, i) => (B[n] = i));
+  const hipB = new Set(['hips', 'gluteL', 'gluteR', 'thighL', 'thighR', 'spine'].map(n => B[n]).filter(i => i != null)), seatB = new Set(['gluteL', 'gluteR', 'hips'].map(n => B[n]).filter(i => i != null));
+  const thB = { L: B.thighL, R: B.thighR }, J = T.joints, hk = (sh.hips - 0.5) * 0.36, sk = (sh.seat - 0.5) * 0.07, tk = (sh.thighs - 0.5) * 0.34;
+  const g1 = (y, c, w) => Math.exp(-((y - c) * (y - c)) / (2 * w * w));
+  const move = (x, y, z, wt) => {
+    let wh = 0, ws = 0, wl = 0, wr = 0;
+    for (const [b, w] of wt) { if (hipB.has(b)) wh += w; if (seatB.has(b)) ws += w; if (b === thB.L) wl += w; if (b === thB.R) wr += w; }
+    // (the hips: wider about the middle, most at the hip joints' height)
+    const hy = g1(y, 0.89, 0.09) * wh; x *= 1 + hk * hy;
+    // (the seat: out behind, round each cheek, most a little below the hip joints)
+    if (z < 0.02) { const back = clamp((0.02 - z) / 0.09, 0, 1), cheek = Math.exp(-Math.pow(Math.abs(x) - 0.07, 2) / 0.006); z -= sk * g1(y, 0.85, 0.06) * back * cheek * Math.min(1, ws + wl + wr) * 1.4; }
+    // (the thighs: rounder about each thigh's line, fading out toward the knee)
+    for (const [sd, w] of [['L', wl], ['R', wr]]) {
+      if (w <= 0) continue; const a = J['thigh' + sd], c = J['shin' + sd], t = clamp((a[1] - y) / (a[1] - c[1]), 0, 1), cx = a[0] + (c[0] - a[0]) * t, cz = a[2] + (c[2] - a[2]) * t, f = 1 + tk * w * (1 - t * t);
+      x = cx + (x - cx) * f; z = cz + (z - cz) * f;
+    }
+    return [x, y, z];
+  };
+  const warp = geo => {
+    const g = geo.clone(), p = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    if (si && sw) for (let i = 0; i < p.count; i++) {
+      const wt = [[si.getX(i), sw.getX(i)], [si.getY(i), sw.getY(i)], [si.getZ(i), sw.getZ(i)], [si.getW(i), sw.getW(i)]];
+      const [x, y, z] = move(p.getX(i), p.getY(i), p.getZ(i), wt); p.setXYZ(i, x, y, z);
+    }
+    g.computeVertexNormals(); g.userData = Object.assign({}, geo.userData, { shared: false, hull: null }); return g;
+  };
+  const mesh = {}, done = {};
+  for (const k in T.mesh) Object.defineProperty(mesh, k, { enumerable: true, get: () => done[k] || (done[k] = Object.assign({}, T.mesh[k], { geo: warp(T.mesh[k].geo) })) });
+  return Object.assign(Object.create(T), { mesh });
+}
 function makeGLB(spec, T) {
+  for (const k in T.mesh) T.mesh[k].geo.userData.keys = T.mesh[k].keys;
+  const sh = spec.shape; if (sh && ['hips', 'seat', 'thighs'].some(k => sh[k] != null && Math.abs(sh[k] - 0.5) > 0.01)) T = shaped(T, Object.assign({ hips: 0.5, seat: 0.5, thighs: 0.5 }, sh));
   const S = shapeOf(spec), F = { spec, S, root: new THREE.Group(), bone: {}, bones: [], model: T, L: spec.hem ? Object.assign({}, T.L, { skirtHem: spec.hem }) : T.L };      // (redlessons: spec.hem, her own skirt's length)
   F.root.scale.setScalar(spec.height / T.L.height); F.root.userData.figure = F; FIGS.add(F);      // (for skirts' cloth to find anyone near: see tickCloth)
   for (const name of T.order) {
@@ -1972,7 +2013,6 @@ function makeGLB(spec, T) {
   F.rest = {}; for (const b of F.bones) F.rest[b.name] = b.getWorldPosition(new V3());
   F.H = { hips: T.joints.hips[1], ankle: T.joints.footL[1], sit: T.joints.hips[1] - T.L.crotch + 0.008, abd: T.L.abd, waist: T.L.waist - 0.03, blades: T.L.armpit + 0.03, shoulder: [T.L.shX * 0.95, T.L.shoulder + 0.02] };
   F.keys = bodyKeys(spec);
-  for (const k in T.mesh) T.mesh[k].geo.userData.keys = T.mesh[k].keys;
   // the body
   // (his drawn from both sides: where the shaft turns, lifting or swinging with gravity, the skin between it and the scrotum turns over on itself,
   // and from one side that shows the outline's shell through it as a dark patch)
@@ -2151,7 +2191,7 @@ function pointHash(P, n, cell) {
 const SPHERES = new Map();
 function bodySpheres(F, extra) {
   extra = (extra || []).filter(k => F.model.mesh[k]);
-  const key = F.spec.sex + JSON.stringify(F.keys || {}) + extra.join(',');
+  const key = F.spec.sex + JSON.stringify(F.keys || {}) + JSON.stringify(F.spec.shape || {}) + extra.join(',');      // (redlessons: and its own shape)
   if (SPHERES.has(key)) return SPHERES.get(key);
   // (her body's points, and those of what she has on close over it that a skirt raised off her lies on: her drawers, leggings)
   const geos = [F.model.mesh.Body.geo, ...extra.map(k => F.model.mesh[k].geo)], cat = f => { const a = geos.map(f), out = new Float32Array(a.reduce((t, x) => t + x.length, 0)); let o = 0; for (const x of a) { out.set(x, o); o += x.length; } return out; };
@@ -2284,7 +2324,7 @@ function makeCloth(F, name) {
 }
 const CLOTH_INK = (() => {
   const m = new THREE.MeshBasicMaterial(Object.assign({ color: srgb(INK), side: THREE.BackSide }, HULL_OFS));
-  m.onBeforeCompile = sh => { sh.vertexShader = 'attribute float clothT;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed += normalize(normal) * (' + INK_W.toFixed(4) + ' + 0.004 * clothT);'); };
+  m.onBeforeCompile = sh => { sh.uniforms.uInkW = INKU; sh.vertexShader = 'attribute float clothT;\nuniform float uInkW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed += normalize(normal) * (uInkW + 0.004 * clothT);'); };      // (redlessons: its width a uniform, for Figure.setInk)
   return m;
 })();
 // (a point in the model's space, skinned by the given bones and weights, in the figure's own space now)
@@ -2760,6 +2800,6 @@ function hairTop(F) {
   const b = m ? m.geometry.boundingBox : null, p = new V3(0, b ? b.max.y : 2.12, b ? (b.min.z + b.max.z) * 0.5 * 0.4 : 0);
   H.updateMatrixWorld(true); return H.localToWorld(p);
 }
-const api = { _bodySpheres: bodySpheres, _spheresIn: spheresIn, _CL: CL, carryCloth: F => { if (F.cloth) tickCloth(F, 0); }, presence, tickPresence, need, adoptHair, hairTop, braidTip, hairStyles: () => Object.keys(GLB.hair || {}), tmat, ink, dqs, grip, FINGERS, make, preload, adopt, models: () => Object.keys(GLB.sex), EXPRS, MOUTHS, HEAD_SCALE, OUTFITS, SPOTS, ik2, aim, setWorldQuat, mat, paint, srgb, shade, R };
+const api = { setInk: k => { INKK = k; INKU.value = 0.0045 * k; }, _bodySpheres: bodySpheres, _spheresIn: spheresIn, _CL: CL, carryCloth: F => { if (F.cloth) tickCloth(F, 0); }, presence, tickPresence, need, adoptHair, hairTop, braidTip, hairStyles: () => Object.keys(GLB.hair || {}), tmat, ink, dqs, grip, FINGERS, make, preload, adopt, models: () => Object.keys(GLB.sex), EXPRS, MOUTHS, HEAD_SCALE, OUTFITS, SPOTS, ik2, aim, setWorldQuat, mat, paint, srgb, shade, R };
 root.Figure = api;
 })(typeof window !== 'undefined' ? window : globalThis);

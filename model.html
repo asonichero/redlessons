@@ -15,6 +15,7 @@ h3 { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: 
 button { background: var(--btn); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 button.on { background: #6a2a30; border-color: #a04048; } button:disabled { opacity: 0.4; cursor: default; }
 kbd { font-size: 11px; color: var(--dim); margin-left: 4px; }
+#sliders label { display: flex; justify-content: space-between; margin-top: 4px; } #sliders input { margin: 0; }
 .val { min-width: 42px; text-align: center; color: var(--amber); } label { color: var(--dim); font-size: 13px; }
 input[type=range] { width: 100%; } #status { color: var(--dim); font-size: 13px; min-height: 2.6em; margin-top: 8px; line-height: 1.4; }
 .bar { height: 8px; background: #3a2e30; border-radius: 4px; overflow: hidden; } .bar i { display: block; height: 100%; width: 0; background: #c04040; }
@@ -33,6 +34,11 @@ input[type=range] { width: 100%; } #status { color: var(--dim); font-size: 13px;
   <div class="sub">Red on the Blender-built body from asonichero/fenwick, dressed as this game dresses her: a laced bodice, a skirt of whatever length, plain drawers. Drag to look round; the wheel zooms. <a href="editor.html">Character editor</a> · <a href="lap.html">Correction test</a></div>
   <h3>Scene</h3>
   <div class="row"><button id="mStand" class="on">Standing</button><button id="mCorr">A correction, from Maren</button></div>
+  <h3>Body</h3>
+  <div class="row"><button id="wRed" class="on">Red</button><button id="wMaren">Maren</button><button id="bReset">Reset</button></div>
+  <div id="sliders"></div>
+  <label>Line weight (everyone) <span class="val" id="inkV"></span></label><input id="ink" type="range" min="50" max="400" value="200">
+  <div class="row"><button id="bCopy">Copy settings</button></div>
   <h3>Her dress</h3>
   <label>Skirt length <span class="val" id="hemV"></span></label><input id="hem" type="range" min="0" max="100" value="62">
   <div class="row"><button id="cSkirt">Skirt down <kbd>T</kbd></button><button id="cDraw">Drawers up <kbd>U</kbd></button></div>
@@ -64,8 +70,16 @@ input[type=range] { width: 100%; } #status { color: var(--dim); font-size: 13px;
 // under: 'plain', in fenwick/figure.js), not fenwick's ruffled ones. Nothing in the game uses it yet.
 const $ = id => document.getElementById(id), V3 = THREE.Vector3;
 const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem('red-lessons:model:' + k)); localStorage.setItem('red-lessons:model:' + k, JSON.stringify(v)); } catch (e) { return null; } };
-const cfg = Object.assign({ mode: 'stand', hem: 62, skirt: 'down', drawers: 'up', apron: false, sleeves: 'elbow', view: 'three', spin: false }, store('cfg') || {});
+// (each one's body, tunable here: height in metres, her head's size, and the rest 0–1, 0.5 the model as it is: bust, build (slight to strong),
+// softness (firm to soft), and past the model's own keys, the hips' width, the seat's fullness and the thighs')
+const BODY0 = { red: { height: 1.6, head: 1.36, bust: 0.42, mass: 0.4, fat: 0.5, hips: 0.62, seat: 0.66, thighs: 0.58 },
+  maren: { height: 1.66, head: 1.26, bust: 0.6, mass: 0.5, fat: 0.58, hips: 0.66, seat: 0.62, thighs: 0.6 } };
+const SLIDERS = [['height', 'Height', 1.4, 1.9, 0.01, v => v.toFixed(2) + ' m'], ['head', 'Head size', 1.0, 1.7, 0.01, v => v.toFixed(2) + '×'], ['bust', 'Bust', 0, 1, 0.01], ['mass', 'Build', 0, 1, 0.01],
+  ['fat', 'Softness', 0, 1, 0.01], ['hips', 'Hips', 0, 1, 0.01], ['seat', 'Seat', 0, 1, 0.01], ['thighs', 'Thighs', 0, 1, 0.01]];
+const cfg = Object.assign({ mode: 'stand', who: 'red', ink: 2, body: {}, hem: 62, skirt: 'down', drawers: 'up', apron: false, sleeves: 'elbow', view: 'three', spin: false }, store('cfg') || {});
 const keep = () => store('cfg', cfg);
+const bodyOf = who => Object.assign({}, BODY0[who], cfg.body[who] || {});
+const shapeSpec = (s, who) => { const b = bodyOf(who); return Object.assign(s, { height: b.height, headScale: b.head, bust: b.bust, mass: b.mass, fat: b.fat, shape: { hips: b.hips, seat: b.seat, thighs: b.thighs } }); };
 
 // ── Her and her mother, as this game has them ──
 // (the skirt's hem: from just above the knee (the slider's 0) to the ankle (100), in metres up from the floor)
@@ -73,14 +87,15 @@ const hemOf = v => 0.56 - (0.56 - 0.07) * v / 100;
 const hemName = v => v < 15 ? 'above the knee' : v < 35 ? 'at the knee' : v < 60 ? 'mid-calf' : v < 85 ? 'lower calf' : 'to the ankle';
 function redSpec() {
   const s = Cast.figureSpec('red', 'f', 'dress');
+  shapeSpec(s, 'red');
   return Object.assign(s, { hair: '#b0582a', eyes: '#4f8a62', skin: '#f6d3b8', ribbon: '#a01828', hem: hemOf(cfg.hem),
     period: { kind: 'dress', sleeves: cfg.sleeves, main: '#a01828', bodice: '#3b2b30', trim: '#5a1420', apron: cfg.apron ? '#ece4d2' : undefined, chemise: '#f6eedf',
       under: 'plain', underCol: '#f8f3e8', shoes: 'boots', shoe: '#7a4a2a', sole: '#3a2414' } });
 }
 function marenSpec() {
-  return { who: 'maren', sex: 'f', height: 1.68, mass: 0.5, fat: 0.45, skin: '#f2cfb2', hair: '#7a3a22', hairStyle: 'workbun', eyes: '#4f8a62', beard: false, bust: 0.55,
+  return shapeSpec({ who: 'maren', sex: 'f', height: 1.68, mass: 0.5, fat: 0.45, skin: '#f2cfb2', hair: '#7a3a22', hairStyle: 'workbun', eyes: '#4f8a62', beard: false, bust: 0.55,
     outfit: 'period', dept: '#3a2418', hem: 0.12,
-    period: { kind: 'dress', sleeves: 'elbow', main: '#5a4632', bodice: '#7a2a3a', trim: '#3a2418', apron: '#ece4d2', chemise: '#f2ece0', under: 'plain', underCol: '#f4eee2', shoes: 'work', shoe: '#3a2a20', sole: '#1e1612' } };
+    period: { kind: 'dress', sleeves: 'elbow', main: '#5a4632', bodice: '#7a2a3a', trim: '#3a2418', apron: '#ece4d2', chemise: '#f2ece0', under: 'plain', underCol: '#f4eee2', shoes: 'work', shoe: '#3a2a20', sole: '#1e1612' } }, 'maren');
 }
 const worn = () => ({ top: cfg.skirt, bottoms: 'up', under: cfg.drawers });
 
@@ -115,8 +130,8 @@ function resize() { const r = $('view').getBoundingClientRect(); renderer.setSiz
 addEventListener('resize', resize); resize();
 
 // ── Standing, or the correction ──
-let F = null, ses = null, total = 0, status = '';
-function clear() { if (F && !ses) scene.remove(F.root); if (ses) { for (const P of ses.people) scene.remove(P.f.root); scene.remove(ses.captain.root); } F = ses = null; }
+let F = null, M = null, ses = null, total = 0, status = '';
+function clear() { if (F && !ses) scene.remove(F.root); if (M) scene.remove(M.root); M = null; if (ses) { for (const P of ses.people) scene.remove(P.f.root); scene.remove(ses.captain.root); } F = ses = null; }
 function build() {
   clear(); status = ''; document.body.classList.toggle('correcting', cfg.mode === 'corr'); chair.visible = cfg.mode === 'corr';
   if (cfg.mode === 'corr') {
@@ -124,7 +139,8 @@ function build() {
       queue: [{ id: 'red', sex: 'f', spec: redSpec() }], witnesses: [], rel: { red: { submission: 0.4, comfort: 0.3, desire: 0, defiance: 0.3 } }, sound: false });
     ses.on(onEvent); ses.start(); ses.current.f.setClothes(worn()); F = ses.people[0].f; ses.camera(0, 0);
   } else {
-    F = Figure.make(redSpec()); scene.add(F.root); F.setClothes(worn()); view(cfg.view);
+    F = Figure.make(redSpec()); scene.add(F.root); F.setClothes(worn());
+    M = Figure.make(marenSpec()); scene.add(M.root); M.setClothes({ top: 'down', bottoms: 'up', under: 'up' }); view(cfg.view);
   }
   refresh();
 }
@@ -144,11 +160,32 @@ function reset() { if (!ses) return; const P = ses.people[0]; if (P.f.clearMarks
 const VIEWS = [['front', 'Front', 0], ['three', '¾', 0.6], ['side', 'Side', Math.PI / 2], ['back', 'Back', Math.PI], ['head', 'Head', 0.6]];
 function view(name) {
   cfg.view = name; keep(); const v = VIEWS.find(x => x[0] === name) || VIEWS[1], a = v[2], head = name === 'head';
-  const look = new V3(0, head ? 1.52 : 0.95, 0), d = head ? 0.9 : 3.6;
+  const look = new V3(head ? -0.36 : 0, head ? 1.45 : 0.9, 0), d = head ? 0.9 : 4.2;
   STAGE.go(look.clone().add(new V3(Math.sin(a) * d, head ? 0.06 : 0.25, Math.cos(a) * d)), look, 450);
   document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.v === name));
 }
 for (const [k, label] of VIEWS) { const b = document.createElement('button'); b.textContent = label; b.dataset.v = k; b.onclick = () => view(k); $('views').appendChild(b); }
+
+// ── The body's sliders, for whoever's chosen ──
+function drawSliders() {
+  const b = bodyOf(cfg.who), box = $('sliders'); box.innerHTML = '';
+  $('wRed').classList.toggle('on', cfg.who === 'red'); $('wMaren').classList.toggle('on', cfg.who === 'maren');
+  for (const [k, label, lo, hi, step, fmt] of SLIDERS) {
+    const l = document.createElement('label'), v = document.createElement('span'), r = document.createElement('input'), show = x => (v.textContent = fmt ? fmt(x) : Math.round(x * 100) + '%');
+    l.textContent = label; v.className = 'val'; l.appendChild(v); r.type = 'range'; r.min = lo; r.max = hi; r.step = step; r.value = b[k]; show(b[k]);
+    r.oninput = () => show(+r.value);
+    r.onchange = () => { (cfg.body[cfg.who] = cfg.body[cfg.who] || {})[k] = +r.value; keep(); build(); };
+    box.appendChild(l); box.appendChild(r);
+  }
+}
+$('wRed').onclick = () => { cfg.who = 'red'; keep(); drawSliders(); }; $('wMaren').onclick = () => { cfg.who = 'maren'; keep(); drawSliders(); };
+$('bReset').onclick = () => { delete cfg.body[cfg.who]; keep(); drawSliders(); build(); };
+const showInk = () => { $('ink').value = Math.round(cfg.ink * 100); $('inkV').textContent = cfg.ink.toFixed(1) + '×'; };
+$('ink').oninput = () => { $('inkV').textContent = ($('ink').value / 100).toFixed(1) + '×'; };
+$('ink').onchange = () => { cfg.ink = $('ink').value / 100; keep(); Figure.setInk(cfg.ink); build(); };
+$('bCopy').onclick = () => { const out = JSON.stringify({ ink: cfg.ink, red: bodyOf('red'), maren: bodyOf('maren') });
+  try { navigator.clipboard.writeText(out); status = 'Copied: ' + out; } catch (e) { status = out; } refresh(); };
+drawSliders(); showInk();
 
 // ── The controls ──
 const P0 = { pace: [0.5, 2], strength: [0.4, 1.6] }, STEP = 0.1;
@@ -192,7 +229,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (glide) { const k = Math.min(1, (now - glide.t0) / glide.ms), e = k * k * (3 - 2 * k); camera.position.lerpVectors(glide.p0, glide.p1, e); controls.target.lerpVectors(glide.l0, glide.l1, e); if (k >= 1) glide = null; }
   if (ses) ses.update(dt);
-  else if (F) { Poses.stand(F, new V3(0, 0, 0), 0, { weight: -0.5 }); F.setExpr('calm'); F.tick(dt); }
+  else if (F) { Poses.stand(F, new V3(-0.36, 0, 0), 0, { weight: -0.5 }); F.setExpr('calm'); F.tick(dt); if (M) { Poses.stand(M, new V3(0.4, 0, 0), -0.25, { weight: 0.4 }); M.setExpr('calm'); M.tick(dt); } }
   if ((hudT += dt) > 0.25) { hudT = 0; refresh(); }
   controls.autoRotate = cfg.spin && !ses && !glide; controls.autoRotateSpeed = 2.4; controls.update(); renderer.render(scene, camera);
   requestAnimationFrame(frame);
@@ -214,7 +251,7 @@ function fetchBuf(url, share) {
     $('loadMsg').textContent = 'Loading the model… (about 18 MB, the first time)';
     const [fb, hb] = await Promise.all([fetchBuf('fenwick/models/fenwick_f.glb', v => { prog.f = v; show(); }), fetchBuf('fenwick/models/fenwick_hair.glb', v => { prog.h = v; show(); })]);
     $('loadMsg').textContent = 'Building her…';
-    await Figure.adopt(meta, 'f', fb); try { await Figure.adoptHair(hb); } catch (e) { console.warn('no hair', e); }
+    await Figure.adopt(meta, 'f', fb); Figure.setInk(cfg.ink); try { await Figure.adoptHair(hb); } catch (e) { console.warn('no hair', e); }
     $('load').style.display = 'none'; build(); requestAnimationFrame(frame); window.ready = true;
   } catch (e) { console.error(e); fail(String(e && e.message || e)); }
 })();
