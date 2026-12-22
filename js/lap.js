@@ -155,6 +155,7 @@ function create(view, opts) {
     for (const k of ['tL', 'tR', 'kL', 'kR', 'nx', 'ny', 'aL', 'aR', 'eL', 'eR', 'zL', 'zR', 'tz', 'hop', 'hx']) springs[k] = spring(16, 0.5);
     armOff.L = { x: 0, z: 0, e: 0, way: -1 }; armOff.R = { x: 0, z: 0, e: 0, way: -1 };
     if (st_) { st_.cast(gerda); st_.cast(red); }
+    if (opts.body === 'fenwick' && SUBJ === 'red' && root.FenRig && root.FenRig.ok) root.FenRig.attach(red, looks[SUBJ]);      // (a prototype: her on fenwick's Blender-built body, worn over the toon rig: js/fenrig.js)
     red.breath = 0.6; dirty = true; exprShown = null;
     poseRed(0, true);
   }
@@ -260,7 +261,7 @@ function create(view, opts) {
     ray.set(mid.clone().addScaledVector(nIn, -12 * red.scaleW), nIn); ray.far = 24 * red.scaleW;
     const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
     const hit = ray.intersectObjects(red.meshes, false).find(h => shown(h.object));
-    const c = { p: hit ? hit.point : world(red.rear[side === 'C' ? 'C' : side]), n: nIn };
+    const c = { p: red.fen ? red.fen.crown(side).p : hit ? hit.point : world(red.rear[side === 'C' ? 'C' : side]), n: nIn };      // (on the fenwick body: its own cheek)
     crowns[side] = c; return { p: c.p.clone(), n: c.n.clone() };
   }
   function armPose(name) {

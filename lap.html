@@ -42,7 +42,7 @@
   <div class="sub">Over the knee: any of the cast across any other's lap. Drag to orbit; the wheel zooms. Space smacks; R is the safe word. <a href="story.html">The game</a> · <a href="editor.html">Character editor</a> · <a href="rooms.html">Room editor</a></div>
   <h3>Who</h3>
   <div class="pick"><label>Corrector <select id="whoA"></select></label><label>Across the lap <select id="whoB"></select></label></div>
-  <div class="pick"><label>Where <select id="where"></select></label></div>
+  <div class="pick"><label>Where <select id="where"></select></label><label>Her body <select id="body"><option value="toon">This game’s</option><option value="fenwick">Fenwick’s (prototype)</option></select></label></div>
   <div class="pick"><label>Present <select id="present"></select></label><label>As <select id="presentAs"></select></label></div>
   <h3>The correction</h3>
   <div class="btns"><button id="smack" class="big">Smack</button><button id="run">Run</button><input id="runN" type="number" min="1" max="60" value="10"><button id="halt">Stop</button></div>
@@ -94,6 +94,10 @@
 <script src="js/corrlayout.js"></script>
 <script src="js/correctors.js"></script>
 <script src="js/discipline.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
+<script src="fenwick/cast.js"></script>
+<script src="fenwick/figure.js"></script>
+<script src="js/fenrig.js"></script>
 <script>
 (function () {
   const $ = id => document.getElementById(id), A = window.GameAudio, all = sel => document.querySelectorAll(sel), L = Looks, C = Correctors;
@@ -122,6 +126,11 @@
     forge: { name: 'The forge (the bench brought out)', set: s => Forge.build(s), place: CL },
     glade: { name: 'The wood (the fallen tree)', set: s => Wood.build(s, { glade: true }), place: CL },
   };
+  // (her body: this game's toon, or, as a prototype, fenwick's Blender-built one: js/fenrig.js. Red only; loaded the first time it's chosen)
+  const root_ = window; let body = 'toon'; try { body = localStorage.getItem('red-lessons:lap-body') || body; } catch (e) { /* no storage */ }
+  { const sel = $('body'); sel.value = body; const pick = () => { body = sel.value; try { localStorage.setItem('red-lessons:lap-body', body); } catch (e) { /* no storage */ }
+      if (body === 'fenwick' && root_.FenRig) { $('subjH').textContent = 'Loading her body…'; root_.FenRig.load('fenwick/models/').then(ok => { if (!ok) { sel.value = body = 'toon'; } build(); }); } else build(); };
+    sel.onchange = pick; if (body === 'fenwick') setTimeout(pick, 0); }
   let where = 'cottage'; try { where = localStorage.getItem('red-lessons:lap-where') || where; } catch (e) { /* no storage */ }
   if (/^bakery/.test(where)) where = 'bakery'; if (!WHERE[where]) where = 'cottage';
   { const sel = $('where'); for (const k in WHERE) { const o = document.createElement('option'); o.value = k; o.textContent = WHERE[k].name; sel.appendChild(o); }
@@ -183,7 +192,7 @@
     if (!c || !Implements.LIST[c.implement]) st.implement = 'hand';
     else if (st.implement !== 'hand' && st.implement !== c.implement) st.implement = 'hand';
     const E = WHERE[where] || WHERE.cottage;
-    lap = Lap.create($('view'), { looks: L.load(), giver: who.A, subject: who.B, pitch: sub.pitch, set: E.set, place: E.place });
+    lap = Lap.create($('view'), { looks: L.load(), giver: who.A, subject: who.B, pitch: sub.pitch, set: E.set, place: E.place, body: body === 'fenwick' && root_.FenRig && root_.FenRig.ok ? 'fenwick' : 'toon' });
     { const sv = lap.stageView; if (where === 'glade' && sv && sv.cottage && sv.cottage.light) sv.cottage.light(0.25, sv); }      // (out of doors: the wood's own sky and light, of an afternoon)
     lap.set(Object.assign({}, st)); lap.view(camNow || 'side'); lap.start();
     const me = session;
