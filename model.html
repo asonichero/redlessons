@@ -252,7 +252,7 @@ function fetchBuf(url, share) {
     const [fb, hb] = await Promise.all([fetchBuf('fenwick/models/fenwick_f.glb', v => { prog.f = v; show(); }), fetchBuf('fenwick/models/fenwick_hair.glb', v => { prog.h = v; show(); })]);
     $('loadMsg').textContent = 'Building her…';
     await Figure.adopt(meta, 'f', fb); Figure.setInk(cfg.ink); try { await Figure.adoptHair(hb); } catch (e) { console.warn('no hair', e); }
-    $('load').style.display = 'none'; build(); requestAnimationFrame(frame); window.ready = true;
+    $('load').style.display = 'none'; build(); requestAnimationFrame(frame); window.ready = true; window.T = { camera, controls, STAGE, figs: () => ({ F, M, ses }) };      // (for tests)
   } catch (e) { console.error(e); fail(String(e && e.message || e)); }
 })();
 </script>

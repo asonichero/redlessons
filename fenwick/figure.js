@@ -1970,7 +1970,7 @@ function setKeys(mesh, keys) {
 function shaped(T, sh) {
   const B = {}; T.order.forEach((n, i) => (B[n] = i));
   const hipB = new Set(['hips', 'gluteL', 'gluteR', 'thighL', 'thighR', 'spine'].map(n => B[n]).filter(i => i != null)), seatB = new Set(['gluteL', 'gluteR', 'hips'].map(n => B[n]).filter(i => i != null));
-  const thB = { L: B.thighL, R: B.thighR }, J = T.joints, hk = (sh.hips - 0.5) * 0.36, sk = (sh.seat - 0.5) * 0.07, tk = (sh.thighs - 0.5) * 0.34;
+  const thB = { L: B.thighL, R: B.thighR }, J = T.joints, hk = (sh.hips - 0.5) * 0.36, sk = (sh.seat - 0.5) * (sh.seat < 0.5 ? 0.8 : 1.3), ZR = -0.035, sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, tk = (sh.thighs - 0.5) * 0.34;
   const g1 = (y, c, w) => Math.exp(-((y - c) * (y - c)) / (2 * w * w));
   const move = (x, y, z, wt) => {
     let wh = 0, ws = 0, wl = 0, wr = 0;
@@ -1978,7 +1978,12 @@ function shaped(T, sh) {
     // (the hips: wider about the middle, most at the hip joints' height)
     const hy = g1(y, 0.89, 0.09) * wh; x *= 1 + hk * hy;
     // (the seat: out behind, round each cheek, most a little below the hip joints)
-    if (z < 0.02) { const back = clamp((0.02 - z) / 0.09, 0, 1), cheek = Math.exp(-Math.pow(Math.abs(x) - 0.07, 2) / 0.006); z -= sk * g1(y, 0.85, 0.06) * back * cheek * Math.min(1, ws + wl + wr) * 1.4; }
+    // (deeper by a share of how far each point already stands out behind the line of the back, ZR, over the whole of the buttocks, from the
+    // fold under them to their top: the curve kept where it is, only fuller; a little rounder sideways round each cheek too)
+    if (z < ZR) {
+      const band = sstep(0.70, 0.79, y) * (1 - sstep(0.94, 1.0, y)), w = band * Math.min(1, ws + 0.6 * (wl + wr)), f = sk * w;
+      z = ZR + (z - ZR) * (1 + f); const cx = Math.sign(x) * 0.075; x = cx + (x - cx) * (1 + 0.35 * f);
+    }
     // (the thighs: rounder about each thigh's line, fading out toward the knee)
     for (const [sd, w] of [['L', wl], ['R', wr]]) {
       if (w <= 0) continue; const a = J['thigh' + sd], c = J['shin' + sd], t = clamp((a[1] - y) / (a[1] - c[1]), 0, 1), cx = a[0] + (c[0] - a[0]) * t, cz = a[2] + (c[2] - a[2]) * t, f = 1 + tk * w * (1 - t * t);
