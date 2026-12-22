@@ -488,7 +488,7 @@ function paint(m, o) {
   const U = { uRim: { value: srgb(o.rim || '#2a3440').multiplyScalar(o.rimK == null ? 1 : o.rimK) }, uGrain: { value: o.grain == null ? 0.03 : o.grain }, uGrainScale: { value: o.scale || 60 }, uHide: { value: 0 },
     uMarks: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -9, 0, 0)) }, uMarkCol: { value: srgb(o.markCol || '#b8323a') },
     uPat0: { value: new THREE.Color(1, 1, 1) }, uPat1: { value: new THREE.Color(1, 1, 1) }, uPat2: { value: new THREE.Color(1, 1, 1) }, uParam: { value: new THREE.Vector4() }, uL0: { value: new THREE.Vector4() }, uL1: { value: new THREE.Vector4() }, uFlush: { value: new THREE.Vector4() }, uFlushC: { value: new THREE.Vector4() },
-    uPat3: { value: new THREE.Color(1, 1, 1) }, uPat4: { value: new THREE.Color(1, 1, 1) }, uStock: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uPat3: { value: new THREE.Color(1, 1, 1) }, uPat4: { value: new THREE.Color(1, 1, 1) }, uStock: { value: new THREE.Vector4(0, 0, 0, 0) }, uDraw: { value: new THREE.Vector4(0, 0, 0, 0) }, uDrawB: { value: new THREE.Vector4(0, 0, 0, 0) },
     uNip: { value: new THREE.Vector4(0, 0, 0, 0) }, uNav: { value: new THREE.Vector4(0, 0, 0, 0) }, uBd0: { value: new THREE.Vector4() }, uBd1: { value: new THREE.Vector4() },
     uKnee: { value: new THREE.Vector4(0, 0, 0, 0) }, uBust: { value: new THREE.Vector4(0.056, 1, 0, 0) }, uFootF: { value: new THREE.Vector4(0, 0, 0, 0) }, uToe: { value: [0, 1, 2, 3, 4].map(() => new THREE.Vector4(0, 0, 0, 0)) } };      // (off unless set: a Vector4's w is 1 by default)
   m.userData.u = U;
@@ -504,7 +504,7 @@ vBind = ${o.bindAttr ? 'bind' : 'position'};
 ${o.regions ? 'vHide = mod(floor(uHide / exp2(region) + 0.001), 2.0); vRegion = region;' : 'vHide = 0.0; vRegion = -1.0;'} ${o.pattern ? 'vPart = region;' : 'vPart = 0.0;'} ${o.tone ? 'vTone = tone;' : 'vTone = 0.0;'}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec3 vBind; varying float vHide; varying float vPart; varying float vTone; varying float vRegion; uniform vec3 uPat0; uniform vec3 uPat1; uniform vec3 uPat2; uniform vec3 uPat3; uniform vec3 uPat4; uniform vec4 uStock; uniform vec4 uNip; uniform vec4 uNav; uniform vec4 uBd0; uniform vec4 uBd1; uniform vec4 uKnee; uniform vec4 uBust; uniform vec4 uFootF; uniform vec4 uToe[5]; uniform vec4 uParam; uniform vec4 uL0; uniform vec4 uL1; uniform vec4 uFlush; uniform vec4 uFlushC; uniform vec3 uRim; uniform float uGrain; uniform float uGrainScale; uniform vec4 uMarks[8]; uniform vec3 uMarkCol;
+varying vec3 vBind; varying float vHide; varying float vPart; varying float vTone; varying float vRegion; uniform vec3 uPat0; uniform vec3 uPat1; uniform vec3 uPat2; uniform vec3 uPat3; uniform vec3 uPat4; uniform vec4 uStock; uniform vec4 uDraw; uniform vec4 uDrawB; uniform vec4 uNip; uniform vec4 uNav; uniform vec4 uBd0; uniform vec4 uBd1; uniform vec4 uKnee; uniform vec4 uBust; uniform vec4 uFootF; uniform vec4 uToe[5]; uniform vec4 uParam; uniform vec4 uL0; uniform vec4 uL1; uniform vec4 uFlush; uniform vec4 uFlushC; uniform vec3 uRim; uniform float uGrain; uniform float uGrainScale; uniform vec4 uMarks[8]; uniform vec3 uMarkCol;
 ${NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 if (vHide > 0.5) discard;
@@ -532,6 +532,19 @@ diffuseColor.rgb *= 1.0 + uGrain * (g - 0.5) * 2.0;
 if (uStock.w > 0.0 && vRegion > 4.5 && vRegion < 7.5 && vBind.y < uStock.w) {
   float knit = 0.93 + 0.07 * sin(atan(vBind.x - sign(vBind.x) * 0.09, vBind.z) * 60.0) + 0.04 * (fn3(vBind * 500.0) - 0.5);
   diffuseColor.rgb = uStock.rgb * knit * (1.0 - 0.3 * smoothstep(uStock.w - 0.02, uStock.w - 0.012, vBind.y));
+}
+// (redlessons: plain drawers, painted on: uDraw.rgb their colour, .w their hem's height (0: none); uDrawB.x their top, .y 1 when lowered (then a
+// roll of them bunched just above the knees, uDrawB.z its height): Little Red's, plain linen to mid-thigh with a band at the hem, not ruffled)
+if (uDraw.w > 0.0) {
+  bool hipsUp = vRegion > 1.5 && vRegion < 5.5 || vRegion > 11.5 && vRegion < 12.5;
+  if (uDrawB.y < 0.5 && (hipsUp || vRegion > 4.5 && vRegion < 5.5) && vBind.y > uDraw.w && vBind.y < uDrawB.x) {
+    float weave = 0.95 + 0.05 * fn3(vBind * 300.0), band = smoothstep(uDraw.w + 0.028, uDraw.w + 0.022, vBind.y) * smoothstep(uDraw.w, uDraw.w + 0.006, vBind.y);
+    diffuseColor.rgb = uDraw.rgb * weave * (1.0 - 0.12 * band) * (1.0 - 0.18 * smoothstep(uDraw.w + 0.006, uDraw.w, vBind.y));
+  }
+  if (uDrawB.y > 0.5 && vRegion > 4.5 && vRegion < 6.5 && abs(vBind.y - uDrawB.z) < 0.035) {
+    float fold = 0.82 + 0.18 * sin((vBind.y - uDrawB.z) * 200.0) * 0.5 + 0.09;
+    diffuseColor.rgb = uDraw.rgb * fold;
+  }
 }
 ${o.detail ? SKIN_DETAIL : ''}
 ${o.pattern ? PATTERNS[o.pattern] : ''}
@@ -1947,7 +1960,7 @@ function setKeys(mesh, keys) {
   if (inf) for (const k in dict) inf[dict[k]] = keys[k] || 0;
 }
 function makeGLB(spec, T) {
-  const S = shapeOf(spec), F = { spec, S, root: new THREE.Group(), bone: {}, bones: [], model: T, L: T.L };
+  const S = shapeOf(spec), F = { spec, S, root: new THREE.Group(), bone: {}, bones: [], model: T, L: spec.hem ? Object.assign({}, T.L, { skirtHem: spec.hem }) : T.L };      // (redlessons: spec.hem, her own skirt's length)
   F.root.scale.setScalar(spec.height / T.L.height); F.root.userData.figure = F; FIGS.add(F);      // (for skirts' cloth to find anyone near: see tickCloth)
   for (const name of T.order) {
     const par = T.parents[name], p = T.joints[name], q = par ? T.joints[par] : [0, 0, 0];
@@ -2574,11 +2587,14 @@ function dressPeriod(F) {
   if (want.top && CLOTHED.test(want.top) && F.gm[want.top]) { if (!F.cloth) F.cloth = makeCloth(F, want.top); F.cloth.mesh.visible = true; }
   F.layers = (F.spec.period || {}).none ? [] : (F.autoTop ? [] : ['top']).concat(['under'], want.bottoms ? ['bottoms'] : []);
   F.skirt = (F.spec.period || {}).none ? null : (F.spec.period || {}).kind === 'kirtle' ? 'short' : 'long';
-  let hide = 0; for (const k of on) for (const r of PHIDE[CLOTHED.test(k) && !covered ? k + 'Up' : k] || []) hide |= 1 << R[r];      // (raised, nothing under the cloth hidden: it hangs clear of her)
+  // (redlessons: plain drawers: the ruffled ones there for what the correction reads of them, but not drawn, nor hiding the skin they're painted on)
+  const plain = (F.spec.period || {}).under === 'plain' && want.under; if (plain && F.gm[want.under]) { const m = F.gm[want.under]; m.visible = false; if (m.userData.hull) m.userData.hull.visible = false; }
+  let hide = 0; for (const k of on) { if (plain && k === want.under) continue; for (const r of PHIDE[CLOTHED.test(k) && !covered ? k + 'Up' : k] || []) hide |= 1 << R[r]; }      // (raised, nothing under the cloth hidden: it hangs clear of her)
   F.skinMat.userData.u.uHide.value = hide;
   // (stockings under a dress, to above the knee; none under leggings)
   const P = F.spec.period || {}; F.skinMat.userData.u.uStock.value.set(0, 0, 0, 0);
   if (P.stockings && P.legs !== 'leggings') { const c = srgb(P.stockings); F.skinMat.userData.u.uStock.value.set(c.r, c.g, c.b, F.L.knee + 0.105); }
+  { const u = F.skinMat.userData.u; u.uDraw.value.set(0, 0, 0, 0); if (plain) { const c = srgb(P.underCol || '#f8f3e8'), L = F.L; u.uDraw.value.set(c.r, c.g, c.b, L.knee + 0.17); u.uDrawB.value.set(L.waist + 0.05, F.state.under === 'down' ? 1 : 0, L.knee + 0.07, 0); } }
   if (F.spot) for (const k of SPOTS) F.mark(k, 0);
 }
 // (how far out from her skin her clothes are over her seat, the outermost layer that covers it: the skirt, the kirtle, leggings, drawers or

@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model test</title>
+<style>
+:root { --bg: #d8d0c4; --panel: #1c1618; --ink: #f3ead8; --dim: #b8a8a0; --amber: #f0c060; --btn: #2e2428; --line: #4a3a3e; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); font: 14px Georgia, 'Times New Roman', serif; color: var(--ink); }
+#view { position: fixed; inset: 0; right: 300px; }
+#panel { position: fixed; top: 0; right: 0; bottom: 0; width: 300px; box-sizing: border-box; padding: 16px; background: var(--panel); overflow-y: auto; }
+h1 { font-size: 19px; margin: 0 0 4px; } .sub { color: var(--dim); font-size: 12.5px; line-height: 1.45; margin-bottom: 10px; } .sub a { color: var(--amber); }
+h3 { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); margin: 16px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+.row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 5px 0; }
+button { background: var(--btn); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+button.on { background: #6a2a30; border-color: #a04048; } button:disabled { opacity: 0.4; cursor: default; }
+kbd { font-size: 11px; color: var(--dim); margin-left: 4px; }
+.val { min-width: 42px; text-align: center; color: var(--amber); } label { color: var(--dim); font-size: 13px; }
+input[type=range] { width: 100%; } #status { color: var(--dim); font-size: 13px; min-height: 2.6em; margin-top: 8px; line-height: 1.4; }
+.bar { height: 8px; background: #3a2e30; border-radius: 4px; overflow: hidden; } .bar i { display: block; height: 100%; width: 0; background: #c04040; }
+#load { position: fixed; inset: 0; right: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: var(--bg); color: #3a2e30; z-index: 5; }
+#load .bar { width: 260px; } #load .bar i { background: #8a3a3a; } #loadMsg { font-size: 14px; max-width: 420px; text-align: center; line-height: 1.5; }
+#fade { position: fixed; inset: 0; right: 300px; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.3s; z-index: 4; }
+.only-c { display: none; } body.correcting .only-c { display: block; } body.correcting .only-s { display: none; }
+@media (max-width: 700px) { #view, #load, #fade { right: 0; bottom: 45vh; } #panel { top: 55vh; width: 100%; } }
+</style>
+</head>
+<body>
+<div id="view"></div><div id="fade"></div>
+<div id="load"><div id="loadMsg">Loading the model…</div><div class="bar"><i id="loadBar"></i></div></div>
+<div id="panel">
+  <h1>Model test</h1>
+  <div class="sub">Red on the Blender-built body from asonichero/fenwick, dressed as this game dresses her: a laced bodice, a skirt of whatever length, plain drawers. Drag to look round; the wheel zooms. <a href="editor.html">Character editor</a> · <a href="lap.html">Correction test</a></div>
+  <h3>Scene</h3>
+  <div class="row"><button id="mStand" class="on">Standing</button><button id="mCorr">A correction, from Maren</button></div>
+  <h3>Her dress</h3>
+  <label>Skirt length <span class="val" id="hemV"></span></label><input id="hem" type="range" min="0" max="100" value="62">
+  <div class="row"><button id="cSkirt">Skirt down <kbd>T</kbd></button><button id="cDraw">Drawers up <kbd>U</kbd></button></div>
+  <div class="row"><button id="cApron">Apron</button><button id="cSleeves">Elbow sleeves</button></div>
+  <div class="only-s">
+    <h3>View</h3>
+    <div class="row" id="views"></div>
+    <div class="row"><button id="spin">Turntable</button></div>
+  </div>
+  <div class="only-c">
+    <h3>The correction</h3>
+    <div class="row"><button id="run">Run <kbd>Space</kbd></button><button id="soothe">Soothe <kbd>S</kbd></button><button id="end">End turn <kbd>Enter</kbd></button></div>
+    <div class="row"><label style="width:70px">Pace</label><button data-k="pace" data-d="-1">−</button><span class="val" id="paceV"></span><button data-k="pace" data-d="1">+</button></div>
+    <div class="row"><label style="width:70px">Strength</label><button data-k="strength" data-d="-1">−</button><span class="val" id="strengthV"></span><button data-k="strength" data-d="1">+</button></div>
+    <div class="row"><button id="cam">Camera <kbd>C</kbd></button><button id="reset">Reset <kbd>R</kbd></button></div>
+    <label>Her distress</label><div class="bar"><i id="dist"></i></div>
+  </div>
+  <div id="status"></div>
+</div>
+
+<script src="vendor/three.min.js"></script><script src="vendor/OrbitControls.js"></script><script src="vendor/GLTFLoader.js"></script>
+<script src="fenwick/pain.js"></script><script src="fenwick/audio.js"></script><script src="fenwick/cast.js"></script><script src="fenwick/lines.js"></script>
+<script src="fenwick/figure.js"></script><script src="fenwick/poses.js"></script><script src="fenwick/session.js"></script>
+<script>
+'use strict';
+// A test page for the fenwick models (asonichero/fenwick, copied into fenwick/): Red standing, as the character editor shows her, or across
+// Maren's knee in a correction run by fenwick's own engine (fenwick/session.js), both built from the model, in metres, as fenwick has them.
+// Dressed this game's way: a laced bodice over the chemise, a gathered skirt of any length (spec.hem), and plain drawers painted on (period
+// under: 'plain', in fenwick/figure.js), not fenwick's ruffled ones. Nothing in the game uses it yet.
+const $ = id => document.getElementById(id), V3 = THREE.Vector3;
+const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem('red-lessons:model:' + k)); localStorage.setItem('red-lessons:model:' + k, JSON.stringify(v)); } catch (e) { return null; } };
+const cfg = Object.assign({ mode: 'stand', hem: 62, skirt: 'down', drawers: 'up', apron: false, sleeves: 'elbow', view: 'three', spin: false }, store('cfg') || {});
+const keep = () => store('cfg', cfg);
+
+// ── Her and her mother, as this game has them ──
+// (the skirt's hem: from just above the knee (the slider's 0) to the ankle (100), in metres up from the floor)
+const hemOf = v => 0.56 - (0.56 - 0.07) * v / 100;
+const hemName = v => v < 15 ? 'above the knee' : v < 35 ? 'at the knee' : v < 60 ? 'mid-calf' : v < 85 ? 'lower calf' : 'to the ankle';
+function redSpec() {
+  const s = Cast.figureSpec('red', 'f', 'dress');
+  return Object.assign(s, { hair: '#b0582a', eyes: '#4f8a62', skin: '#f6d3b8', ribbon: '#a01828', hem: hemOf(cfg.hem),
+    period: { kind: 'dress', sleeves: cfg.sleeves, main: '#a01828', bodice: '#3b2b30', trim: '#5a1420', apron: cfg.apron ? '#ece4d2' : undefined, chemise: '#f6eedf',
+      under: 'plain', underCol: '#f8f3e8', shoes: 'boots', shoe: '#7a4a2a', sole: '#3a2414' } });
+}
+function marenSpec() {
+  return { who: 'maren', sex: 'f', height: 1.68, mass: 0.5, fat: 0.45, skin: '#f2cfb2', hair: '#7a3a22', hairStyle: 'workbun', eyes: '#4f8a62', beard: false, bust: 0.55,
+    outfit: 'period', dept: '#3a2418', hem: 0.12,
+    period: { kind: 'dress', sleeves: 'elbow', main: '#5a4632', bodice: '#7a2a3a', trim: '#3a2418', apron: '#ece4d2', chemise: '#f2ece0', under: 'plain', underCol: '#f4eee2', shoes: 'work', shoe: '#3a2a20', sole: '#1e1612' } };
+}
+const worn = () => ({ top: cfg.skirt, bottoms: 'up', under: cfg.drawers });
+
+// ── The space: a soft backdrop and floor, lit from three sides; a plain chair for her mother ──
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.outputEncoding = THREE.sRGBEncoding; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+$('view').appendChild(renderer.domElement);
+const scene = new THREE.Scene(), BG = new THREE.Color('#d8d0c4'); scene.background = BG; scene.fog = new THREE.Fog(BG, 8, 18);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 60), controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.minDistance = 0.4; controls.maxDistance = 10;
+scene.add(new THREE.HemisphereLight(0xfffcf6, 0x9a9288, 0.45));
+const key = new THREE.DirectionalLight(0xfff2e2, 0.8); key.position.set(2.2, 4.2, 3.2); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -2.4, right: 2.4, top: 2.6, bottom: -1.2, near: 0.5, far: 14 }); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; scene.add(key);
+const fill = new THREE.DirectionalLight(0xe4ecff, 0.26); fill.position.set(-3, 2.2, 1.8); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffffff, 0.3); rim.position.set(0.5, 3, -4); scene.add(rim);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(14, 64), new THREE.MeshStandardMaterial({ color: '#cbc2b4', roughness: 0.95 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const wood = new THREE.MeshStandardMaterial({ color: '#8a6040', roughness: 0.6 });
+const chair = new THREE.Group(); scene.add(chair); chair.visible = false;
+for (const [w, h, d, x, y, z] of [[0.48, 0.05, 0.48, 0, 0.455, 0.04], ...[[-0.21, -0.17], [-0.21, 0.25], [0.21, -0.17], [0.21, 0.25]].map(([x, z]) => [0.045, 0.43, 0.045, x, 0.215, z]), [0.44, 0.5, 0.04, 0, 0.72, -0.18]]) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wood); b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; chair.add(b); }
+// (where the correction's told its seat is: the chair at the middle, her mother facing +z)
+const BAY = { group: new THREE.Group(), name: 'Model test', private: true, spots: {
+  bench: { at: new V3(0, 0, 0), yaw: 0, turn: 0, seatY: 0.48 }, seats: {}, after: { at: new V3(0, 0, 0), yaw: 0, seatY: 0.44, beside: new V3(0.62, 0, 0) },
+  wall: { at: new V3(0, 0, 0), yaw: 0, support: { kind: 'edge', y: 0.77, d: 0.85, bend: 0.95, lines: 'writing' } },      // (the engine's other positions: not used here)
+  table: { at: new V3(0, 0, 0), yaw: 0, top: 0.75, d: 0.55, w: 0.9, len: 1.8, grip: 'sides' },
+  watch: [{ at: new V3(4, 0, -4), yaw: 0 }], corner: { at: new V3(4.5, 0, 4), yaw: 0 } } };
+let glide = null;
+const STAGE = { scene, camera, fade(fn) { $('fade').style.opacity = 1; setTimeout(() => { fn(); $('fade').style.opacity = 0; }, 320); },
+  go(pos, look, ms) { if (!ms) { camera.position.copy(pos); controls.target.copy(look); controls.update(); glide = null; return; }
+    glide = { t0: performance.now(), ms, p0: camera.position.clone(), p1: pos.clone(), l0: controls.target.clone(), l1: look.clone() }; } };
+function resize() { const r = $('view').getBoundingClientRect(); renderer.setSize(r.width, r.height); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+// ── Standing, or the correction ──
+let F = null, ses = null, total = 0, status = '';
+function clear() { if (F && !ses) scene.remove(F.root); if (ses) { for (const P of ses.people) scene.remove(P.f.root); scene.remove(ses.captain.root); } F = ses = null; }
+function build() {
+  clear(); status = ''; document.body.classList.toggle('correcting', cfg.mode === 'corr'); chair.visible = cfg.mode === 'corr';
+  if (cfg.mode === 'corr') {
+    ses = Session.create(STAGE, BAY, { corrector: { id: 'maren', spec: marenSpec(), response: false }, position: 'otk', between: 'aside',
+      queue: [{ id: 'red', sex: 'f', spec: redSpec() }], witnesses: [], rel: { red: { submission: 0.4, comfort: 0.3, desire: 0, defiance: 0.3 } }, sound: false });
+    ses.on(onEvent); ses.start(); ses.current.f.setClothes(worn()); F = ses.people[0].f; ses.camera(0, 0);
+  } else {
+    F = Figure.make(redSpec()); scene.add(F.root); F.setClothes(worn()); view(cfg.view);
+  }
+  refresh();
+}
+function onEvent(type, d) {
+  if (type === 'hit') total++;
+  if (type === 'say' && d && d.text) status = (d.who === 'captain' ? 'Maren: ' : 'Red: ') + d.text;
+  if (type === 'word') status = 'She called her word, “' + d.word + '”. It stops. Reset to go on.';
+  if (type === 'done' && ses) { const s = ses; setTimeout(() => { if (ses === s) again(); }, 1600); }
+  refresh();
+}
+// (round after round: her marks kept, what she feels fading)
+function again() { const P = ses.people[0]; P.done = false; P.outcome = null; ses.st.results.length = 0; ses.start(); }
+// (Reset: her marks cleared, what she feels let go)
+function reset() { if (!ses) return; const P = ses.people[0]; if (P.f.clearMarks) P.f.clearMarks(); if (P.pain && P.pain.reset) P.pain.reset(); build(); }
+
+// ── The views, standing: front, three-quarter, side, back, and close on her head ──
+const VIEWS = [['front', 'Front', 0], ['three', '¾', 0.6], ['side', 'Side', Math.PI / 2], ['back', 'Back', Math.PI], ['head', 'Head', 0.6]];
+function view(name) {
+  cfg.view = name; keep(); const v = VIEWS.find(x => x[0] === name) || VIEWS[1], a = v[2], head = name === 'head';
+  const look = new V3(0, head ? 1.52 : 0.95, 0), d = head ? 0.9 : 3.6;
+  STAGE.go(look.clone().add(new V3(Math.sin(a) * d, head ? 0.06 : 0.25, Math.cos(a) * d)), look, 450);
+  document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.v === name));
+}
+for (const [k, label] of VIEWS) { const b = document.createElement('button'); b.textContent = label; b.dataset.v = k; b.onclick = () => view(k); $('views').appendChild(b); }
+
+// ── The controls ──
+const P0 = { pace: [0.5, 2], strength: [0.4, 1.6] }, STEP = 0.1;
+function refresh() {
+  $('mStand').classList.toggle('on', cfg.mode === 'stand'); $('mCorr').classList.toggle('on', cfg.mode === 'corr');
+  $('hem').value = cfg.hem; $('hemV').textContent = hemName(cfg.hem);
+  const st = ses && ses.current ? ses.current.f.state : worn();
+  $('cSkirt').firstChild.textContent = (st.top === 'up' ? 'Skirt raised' : 'Skirt down') + ' '; $('cDraw').firstChild.textContent = (st.under === 'down' ? 'Drawers down' : 'Drawers up') + ' ';
+  $('cApron').classList.toggle('on', cfg.apron); $('cSleeves').textContent = cfg.sleeves === 'long' ? 'Long sleeves' : 'Elbow sleeves'; $('spin').classList.toggle('on', cfg.spin);
+  if (ses) { const S = ses.st, P = ses.people[0];
+    $('run').classList.toggle('on', !!S.running); $('soothe').classList.toggle('on', !!S.soothe);
+    $('paceV').textContent = (S.pace || 1).toFixed(1) + '×'; $('strengthV').textContent = (S.strength || 1).toFixed(1) + '×';
+    const dist = P && P.pain && P.pain.distress ? P.pain.distress() : 0; $('dist').style.width = Math.min(100, dist * 100) + '%'; }
+  $('status').textContent = status || (cfg.mode === 'corr' ? total + ' smack' + (total === 1 ? '' : 's') + '. Space runs them; S soothes between.' : 'Red, standing. Change her dress on the right.');
+}
+const setMode = m => { cfg.mode = m; keep(); build(); };
+$('mStand').onclick = () => setMode('stand'); $('mCorr').onclick = () => setMode('corr');
+$('hem').oninput = () => { cfg.hem = +$('hem').value; $('hemV').textContent = hemName(cfg.hem); };
+$('hem').onchange = () => { keep(); build(); };      // (a new length: her skirt's cloth made again)
+const toggle = k => { const st = ses && ses.current ? ses.current.f.state : worn(), was = k === 'top' ? st.top : st.under, to = was === (k === 'top' ? 'up' : 'down') ? (k === 'top' ? 'down' : 'up') : (k === 'top' ? 'up' : 'down');
+  if (k === 'top') cfg.skirt = to; else cfg.drawers = to; keep();
+  if (ses) ses.dress({ [k]: to }); else F.setClothes(worn()); refresh(); };
+$('cSkirt').onclick = () => toggle('top'); $('cDraw').onclick = () => toggle('under');
+$('cApron').onclick = () => { cfg.apron = !cfg.apron; keep(); build(); }; $('cSleeves').onclick = () => { cfg.sleeves = cfg.sleeves === 'long' ? 'elbow' : 'long'; keep(); build(); };
+$('spin').onclick = () => { cfg.spin = !cfg.spin; keep(); refresh(); };
+$('run').onclick = () => { if (ses) ses.run(); refresh(); }; $('soothe').onclick = () => { if (ses) ses.set({ soothe: !ses.st.soothe }); refresh(); };
+$('end').onclick = () => { if (ses) ses.endTurn(); refresh(); }; $('cam').onclick = () => { if (ses) ses.camera(ses.st.cam + 1); }; $('reset').onclick = reset;
+document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { if (!ses) return; const k = b.dataset.k; ses.set({ [k]: Math.round(Math.min(P0[k][1], Math.max(P0[k][0], (ses.st[k] || 1) + +b.dataset.d * STEP)) / STEP) * STEP }); refresh(); });
+addEventListener('keydown', e => {
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return; const k = e.key;
+  if (k === 't' || k === 'T') toggle('top'); else if (k === 'u' || k === 'U') toggle('under');
+  if (!ses) return;
+  if (k === ' ') { e.preventDefault(); ses.run(); } else if (k === 's' || k === 'S') ses.set({ soothe: !ses.st.soothe });
+  else if (k === 'Enter') ses.endTurn(); else if (k === 'c' || k === 'C') ses.camera(ses.st.cam + 1); else if (k === 'r' || k === 'R') reset();
+  refresh();
+});
+
+// ── Run ──
+let last = performance.now(), hudT = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (glide) { const k = Math.min(1, (now - glide.t0) / glide.ms), e = k * k * (3 - 2 * k); camera.position.lerpVectors(glide.p0, glide.p1, e); controls.target.lerpVectors(glide.l0, glide.l1, e); if (k >= 1) glide = null; }
+  if (ses) ses.update(dt);
+  else if (F) { Poses.stand(F, new V3(0, 0, 0), 0, { weight: -0.5 }); F.setExpr('calm'); F.tick(dt); }
+  if ((hudT += dt) > 0.25) { hudT = 0; refresh(); }
+  controls.autoRotate = cfg.spin && !ses && !glide; controls.autoRotateSpeed = 2.4; controls.update(); renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+// ── Loading: her body and the hair, with a bar; what went wrong, said, if it did ──
+const fail = msg => { $('loadMsg').innerHTML = '<b>The model didn’t load.</b><br>' + msg; $('loadBar').style.background = '#a03030'; };
+function fetchBuf(url, share) {
+  return fetch(url).then(r => { if (!r.ok) throw new Error(url + ': ' + r.status + ' ' + r.statusText); const tot = +r.headers.get('content-length') || 0;
+    if (!r.body || !r.body.getReader) return r.arrayBuffer();
+    const rd = r.body.getReader(), parts = []; let got = 0;
+    const pump = () => rd.read().then(({ done, value }) => { if (done) { const out = new Uint8Array(got); let o = 0; for (const q of parts) { out.set(q, o); o += q.length; } return out.buffer; }
+      parts.push(value); got += value.length; share(tot ? got / tot : 0); return pump(); });
+    return pump(); });
+}
+(async () => {
+  try {
+    const prog = { f: 0, h: 0 }, show = () => { $('loadBar').style.width = Math.round((prog.f * 0.65 + prog.h * 0.35) * 100) + '%'; };
+    const meta = await fetch('fenwick/models/fenwick_meta.json').then(r => { if (!r.ok) throw new Error('fenwick/models/fenwick_meta.json: ' + r.status); return r.json(); });
+    $('loadMsg').textContent = 'Loading the model… (about 18 MB, the first time)';
+    const [fb, hb] = await Promise.all([fetchBuf('fenwick/models/fenwick_f.glb', v => { prog.f = v; show(); }), fetchBuf('fenwick/models/fenwick_hair.glb', v => { prog.h = v; show(); })]);
+    $('loadMsg').textContent = 'Building her…';
+    await Figure.adopt(meta, 'f', fb); try { await Figure.adoptHair(hb); } catch (e) { console.warn('no hair', e); }
+    $('load').style.display = 'none'; build(); requestAnimationFrame(frame); window.ready = true;
+  } catch (e) { console.error(e); fail(String(e && e.message || e)); }
+})();
+</script>
+</body>
+</html>
